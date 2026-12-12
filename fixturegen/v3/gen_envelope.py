@@ -227,8 +227,17 @@ def e18():  # a timestamped document answers no nonce, not even its own TIME32
     return canon(timestamped_doc())
 
 
+def e19(issued_at):  # issued_at in a nonce document: a null or empty member is carried, not absent
+    d = base_doc()
+    d["challenge"]["issued_at"] = issued_at
+    return canon(d)
+
+
 MUTATIONS = {f"e{i}": fn for i, fn in enumerate(
     [e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17], start=1)}
+
+
+E19 = {"e19-issued-at-null": None, "e19-issued-at-empty": ""}
 
 
 def fixture(fid: str, doc: bytes, accepted: bool, nonce: bytes = NONCE) -> dict:
@@ -284,6 +293,8 @@ def main() -> None:
     for rid, fn in MUTATIONS.items():
         fixtures.append(fixture(rid, fn(), False))
     fixtures.append(fixture("e18", e18(), False, nonce=time32(ISSUED_AT)))
+    for fid, issued_at in E19.items():
+        fixtures.append(fixture(fid, e19(issued_at), False))
     for f in fixtures:
         with open(os.path.join(out, f["id"] + ".json"), "w") as fh:
             fh.write(json.dumps(f, indent=2) + "\n")

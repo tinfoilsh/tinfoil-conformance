@@ -32,9 +32,13 @@ from gen_envelope import (  # noqa: E402
 STAGE = "v3-check-timestamped-envelope"
 OUT_DIR = REPO_ROOT / "vectors" / "v3" / "timestamped-envelope"
 
-# The latest time a document may carry, and the latest that RFC 3339 can write.
-MAX_ISSUED_AT = 2**53 - 1
-LAST_RFC3339_SECOND = 253402300799  # 9999-12-31T23:59:59Z
+# The latest time a document may carry: 9999-12-31T23:59:59Z.
+MAX_ISSUED_AT = 253402300799
+# Times past it that a careless reader could still take for valid ones: the
+# largest integer that every number type holds exactly, and all 8 bytes set,
+# which is -1 when the bytes are taken as signed.
+MAX_SAFE_INTEGER = 2**53 - 1
+ALL_BITS_SET = 2**64 - 1
 
 TIME32 = time32(ISSUED_AT)
 UNKNOWN_ALGORITHM = "https://tinfoil.sh/report-data/v3"
@@ -47,11 +51,14 @@ def issued_at_hex(issued_at: int) -> str:
 
 
 def accept(issued_at: int) -> dict:
-    """The accept of a document issued at issued_at; a time past year 9999 has no `timestamp`."""
-    if issued_at > LAST_RFC3339_SECOND:
-        return {"accepted": True}
+    """The accept of a document issued at issued_at."""
     return {"accepted": True,
             "timestamp": datetime.fromtimestamp(issued_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def out_of_range_at(issued_at: int) -> tuple:
+    """The rejection of a document whose report_data is correct for a time out of range."""
+    return canon(timestamped_doc(issued_at)), REJECT
 
 
 def with_challenge(**members) -> bytes:
@@ -80,13 +87,8 @@ def pos_epoch():
     return canon(timestamped_doc(0)), accept(0)
 
 
-def pos_year_9999():
-    """The last second that RFC 3339 can write, a time of more than 32 bits."""
-    return canon(timestamped_doc(LAST_RFC3339_SECOND)), accept(LAST_RFC3339_SECOND)
-
-
 def pos_max():
-    """The latest time allowed, 2^53 - 1."""
+    """The latest time allowed, the last second of year 9999: a time of more than 32 bits."""
     return canon(timestamped_doc(MAX_ISSUED_AT)), accept(MAX_ISSUED_AT)
 
 
@@ -121,6 +123,16 @@ def with_nonce():
     return with_challenge(nonce=TIME32.hex()), REJECT
 
 
+def nonce_null():
+    """The challenge carries a null nonce beside issued_at: the member is carried, not absent."""
+    return with_challenge(nonce=None), REJECT
+
+
+def nonce_empty():
+    """The challenge carries an empty nonce beside issued_at."""
+    return with_challenge(nonce=""), REJECT
+
+
 def v1_algorithm():
     """issued_at under report-data/v1."""
     return with_challenge(report_data_algorithm=REPORT_DATA_V1), REJECT
@@ -150,7 +162,9 @@ def issued_at_duplicate():
 
 
 # The encoding and the range of issued_at. Each of the first four still
-# stands for the base time, so only a strict parser refuses it.
+# stands for the base time, so only a strict parser refuses it; each of the
+# last four is bound by the report_data that is correct for it, so only the
+# range refuses it.
 def issued_at_number():
     """issued_at as a JSON number of seconds."""
     return with_challenge(issued_at=ISSUED_AT), REJECT
@@ -172,8 +186,23 @@ def issued_at_long():
 
 
 def out_of_range():
-    """2^53, one second past the latest time, bound by the report_data that is correct for it."""
-    return canon(timestamped_doc(MAX_ISSUED_AT + 1)), REJECT
+    """One second past the latest time, the first of year 10000."""
+    return out_of_range_at(MAX_ISSUED_AT + 1)
+
+
+def out_of_range_53_bits():
+    """2^53 - 1."""
+    return out_of_range_at(MAX_SAFE_INTEGER)
+
+
+def out_of_range_54_bits():
+    """2^53."""
+    return out_of_range_at(MAX_SAFE_INTEGER + 1)
+
+
+def out_of_range_64_bits():
+    """All 8 bytes set."""
+    return out_of_range_at(ALL_BITS_SET)
 
 
 # The bindings.
@@ -194,13 +223,14 @@ def section_tampered():
 VECTORS = {
     "timestamped-happy": happy,
     "timestamped-pos-epoch": pos_epoch,
-    "timestamped-pos-year-9999": pos_year_9999,
     "timestamped-pos-max": pos_max,
     "timestamped-nonce-document": nonce_document,
     "timestamped-relabeled-nonce-document": relabeled_nonce_document,
     "timestamped-nonce-document-with-issued-at": nonce_document_with_issued_at,
     "timestamped-no-issued-at": no_issued_at,
     "timestamped-with-nonce": with_nonce,
+    "timestamped-nonce-null": nonce_null,
+    "timestamped-nonce-empty": nonce_empty,
     "timestamped-v1-algorithm": v1_algorithm,
     "timestamped-v1-algorithm-with-nonce": v1_algorithm_with_nonce,
     "timestamped-unknown-algorithm": unknown_algorithm,
@@ -211,6 +241,9 @@ VECTORS = {
     "timestamped-issued-at-short": issued_at_short,
     "timestamped-issued-at-long": issued_at_long,
     "timestamped-out-of-range": out_of_range,
+    "timestamped-out-of-range-53-bits": out_of_range_53_bits,
+    "timestamped-out-of-range-54-bits": out_of_range_54_bits,
+    "timestamped-out-of-range-64-bits": out_of_range_64_bits,
     "timestamped-other-time": other_time,
     "timestamped-section-tampered": section_tampered,
 }

@@ -41,11 +41,12 @@
   `[x]E1` `[x]E2` `[x]E3` `[x]E4` `[x]E5` `[x]E6` `[x]E7` `[x]E8` `[x]E9` `[x]E10` `[x]E11` `[x]E12` `[x]E13` `[x]E14` `[x]E15` `[x]E16` `[x]E17` `[x]E18` `[x]E19` `[x]E20` `[x]E21`
 
   E18–E21 are the rules of the timestamped document (SPEC_V3 §2.2, §4, §5.3).
-  `e18` rejects one at `v3-check-envelope`; `gen_timestamped_envelope.py`
-  fixtures the rest at `v3-check-timestamped-envelope` (21 fixtures), the only
-  stage that takes a timestamped document: `verify-attestation-v3` expects a
-  nonce. The spec sets no bounds yet on how old `issued_at` may be, and no
-  stage judges it.
+  At `v3-check-envelope`, `e18` rejects one, and `e19-issued-at-null` and
+  `e19-issued-at-empty` reject a nonce document that carries `issued_at`.
+  `gen_timestamped_envelope.py` fixtures the rest at
+  `v3-check-timestamped-envelope` (25 fixtures), the only stage that takes a
+  timestamped document: `verify-attestation-v3` expects a nonce. The spec sets
+  no bounds yet on how old `issued_at` may be, and no stage judges it.
 
 **PROVENANCE** (B2) — 16 rules
 
@@ -223,8 +224,8 @@ This checklist captures every testable normative rule (MUST/MUST-NOT/REQUIRED/SH
 | **E16** | SPEC_V3.md §4; envelope.Check | ENVELOPE | BINDING: `cpu_evidence.endorsed.device_evidence_hash` MUST equal SHA-256(device_evidence section bytes). | reject valid hash ≠ recomputed | hash == SHA-256(section) | valid hash ≠ SHA-256(section) |
 | **E17** | SPEC_V3.md §4; envelope.Check | ENVELOPE | BINDING: `challenge.report_data` MUST equal SHA-256(LABEL ‖ nonce ‖ crypto_material_hash ‖ device_evidence_hash) with [32:64]=0 (the ladder). | reject valid 64-byte report_data ≠ recomputed ladder | report_data == recomputed | valid 64-byte value ≠ recomputed ladder |
 | **E18** | SPEC_V3.md §5.3 | ENVELOPE | KIND: a verifier that expects a nonce MUST reject a timestamped document, and one that expects a timestamped document MUST reject a document that carries a nonce. | Reject each kind of document at the stage of the other kind. | Each kind at its own stage. | Timestamped document checked against the nonce that equals its TIME32; nonce document at the timestamped stage. |
-| **E19** | SPEC_V3.md §2.2 | ENVELOPE | A timestamped challenge carries `issued_at` under `report_data_algorithm` `https://tinfoil.sh/report-data/v2` and no `nonce`. A challenge with both members, with neither, or with the member of the other algorithm MUST reject. | Reject each mixed challenge. | Challenge with `issued_at`, `report_data` and the v2 algorithm. | `nonce` beside `issued_at`; no `issued_at`; `issued_at` under `report-data/v1`, with or without a nonce. |
-| **E20** | SPEC_V3.md §2.2 | ENVELOPE | `issued_at` is a string of 8 bytes of lowercase hex: seconds since the Unix epoch, big-endian. A value above 2^53 − 1 (`001fffffffffffff`) MUST reject. | Reject another encoding of the same time, and 2^53 under a ladder that is correct for it. | `0000000000000000`; `001fffffffffffff`. | JSON number; uppercase hex; 7 or 9 bytes; `0020000000000000`. |
+| **E19** | SPEC_V3.md §2.2 | ENVELOPE | A timestamped challenge carries `issued_at` under `report_data_algorithm` `https://tinfoil.sh/report-data/v2` and no `nonce`. A challenge with both members, with neither, or with the member of the other algorithm MUST reject. A member whose value is `null` or `""` is carried: it MUST NOT be read as absent. | Reject each mixed challenge. | Challenge with `issued_at`, `report_data` and the v2 algorithm. | `nonce` beside `issued_at`, `null` or `""` included; no `issued_at`; `issued_at` under `report-data/v1`, with or without a nonce, `null` or `""` included. |
+| **E20** | SPEC_V3.md §2.2 | ENVELOPE | `issued_at` is a string of 8 bytes of lowercase hex: seconds since the Unix epoch, big-endian. A value above 253402300799 (`0000003afff4417f`, the last second of year 9999) MUST reject. | Reject another encoding of the same time, and a later time under a ladder that is correct for it. | `0000000000000000`; `0000003afff4417f`. | JSON number; uppercase hex; 7 or 9 bytes; `0000003afff44180`; `001fffffffffffff`; `0020000000000000`; `ffffffffffffffff`. |
 | **E21** | SPEC_V3.md §4 | ENVELOPE | BINDING: `challenge.report_data` of a timestamped document MUST equal SHA-256(`https://tinfoil.sh/report-data/v2` ‖ TIME32 ‖ crypto_material_hash ‖ device_evidence_hash) with [32:64]=0, where TIME32 = 0x00 × 24 ‖ `issued_at`. | reject a ladder over another time, or under the v1 label | report_data == recomputed | `issued_at` one second later; the report-data/v1 ladder over TIME32 |
 
 > **Added after the slice-1 audit (2026-08-04):** E14–E17 are the envelope *binding* checks in `envelope.Check` (nonce equality, the two endorsed-section hash bindings, and the report_data ladder recompute). The original enumeration captured only the §2.1 parse/shape rules (E1–E13) and missed these four — they are the core freshness/hash-binding of the envelope. Now fixtured (`e14`–`e17`).

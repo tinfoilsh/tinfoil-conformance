@@ -231,21 +231,23 @@ enforces, rejecting with `ENVELOPE_REJECTED`:
   `https://tinfoil.sh/report-data/v2`, and no `nonce`. A nonce document
   rejects, and so does a challenge with both members, with neither, with
   `issued_at` under `https://tinfoil.sh/report-data/v1`, or with any other
-  algorithm.
+  algorithm. A member whose value is `null` or `""` is carried: it is never
+  read as absent.
 - **Time.** `issued_at` is a string of exactly 16 lowercase hex characters
-  whose value is at most 2^53 − 1 (`001fffffffffffff`). Another encoding of
-  the same time rejects, a JSON number included.
+  whose value is at most 253402300799 (`0000003afff4417f`, the last second
+  of year 9999). Another encoding of the same time rejects, a JSON number
+  included.
 - **Bindings.** Each endorsed hash equals the SHA-256 of its decoded
   section, and `report_data` equals the ladder above.
 
 Accept output: `timestamp`, the member that `v3-verify-timestamp` defines,
 with `issued_at` as RFC 3339 in UTC at second precision (e.g.
-`2026-12-12T01:46:40Z`). RFC 3339 writes no year after 9999: for a later
-time the adapter omits `timestamp`.
+`2026-12-12T01:46:40Z`).
 
 `v3-check-envelope` rejects a timestamped document whatever `nonce_hex` is,
-the `TIME32` of the document included. Malformed input (exit 30) is as for
-the other block stages that take a document.
+the `TIME32` of the document included, and a nonce document whose challenge
+carries `issued_at`, `null` or `""` included. Malformed input (exit 30) is
+as for the other block stages that take a document.
 
 ## 3. Input semantics
 
@@ -310,8 +312,7 @@ The §2.1 stages yield their own facts: `v3-authenticate-approval` MUST carry
 precision). A fixture's `expected` may declare either; the suite asserts it on
 accept exactly as it asserts the facts above. `v3-authenticate-containers`
 yields none. `v3-check-timestamped-envelope` MUST carry `timestamp` (the
-document's `issued_at`, in the same form) unless the time is past year 9999
-(§2.3).
+document's `issued_at`, in the same form).
 
 Measurements are laid out per platform, each register lowercase hex:
 
