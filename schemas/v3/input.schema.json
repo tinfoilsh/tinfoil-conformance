@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tinfoil.sh/conformance/v3/input.schema.json",
   "title": "v3 conformance adapter Input",
-  "description": "The stdin JSON an adapter reads. Document stages take a v3 document, the verifier nonce, the pinned repo, and the synthetic trust anchors it was produced under; v3-authenticate-approval takes a key-signed approval bundle with its pinned keys and artifact digest; v3-verify-timestamp takes an RFC 3161 response with the bytes it covers and the appraisal clock. Which members a stage requires is stated in fixture.schema.json. Empty/absent anchor fields select the embedded production roots.",
+  "description": "The stdin JSON an adapter reads. Document stages take a v3 document, the verifier nonce, the pinned repo, and the synthetic trust anchors it was produced under; v3-authenticate-approval takes a key-signed approval bundle with its pinned keys and artifact digest; v3-verify-timestamp takes an RFC 3161 response with the bytes it covers and the appraisal clock; v3-check-timestamped-envelope takes a timestamped v3 document and no nonce. Which members a stage requires is stated in fixture.schema.json. Empty/absent anchor fields select the embedded production roots.",
   "type": "object",
   "required": ["schema_version"],
   "additionalProperties": false,

@@ -1,7 +1,7 @@
 # V3 Conformance Roadmap — to 100% coverage, full spec, reusable interface
 
 > The plan from the current state (envelope done, provenance happy-path proven) to
-> three end states: **(1) 100% of the 121-rule matrix fixtured and green**,
+> three end states: **(1) 100% of the 125-rule matrix fixtured and green**,
 > **(2) full v3 spec coverage** (every normative rule reachable + testable,
 > ambiguities tracked as spec-questions), and **(3) a consolidated conformance
 > interface**, frozen as a versioned spec every SDK reuses.
@@ -23,7 +23,7 @@
 
 | Layer | Rules | Generator | Stage | Status |
 |---|---|---|---|---|
-| ENVELOPE (B1) | 17 | `gen_envelope.py` | `v3-check-envelope` | **done, green** |
+| ENVELOPE (B1) | 21 | `gen_envelope.py`, `gen_timestamped_envelope.py` | `v3-check-envelope`, `v3-check-timestamped-envelope` | **done, green** |
 | PROVENANCE (B2) | 16 | `sigstore_synth.py` | `v3-authenticate-provenance` | happy-path green; stage + mutations pending |
 | QUOTE-SEV (B3) | 26 | `gen_sev.py` | `v3-authenticate-quote` / `v3-validate-quote` | not started |
 | QUOTE-TDX (B3) | 25 | `gen_tdx.py` | `v3-authenticate-quote` / `v3-validate-quote` | not started |

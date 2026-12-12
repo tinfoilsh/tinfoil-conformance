@@ -27,6 +27,20 @@
 | E15 | `e15` | reject | crypto_material_hash valid but ≠ SHA-256(section) |
 | E16 | `e16` | reject | device_evidence_hash valid but ≠ SHA-256(section) |
 | E17 | `e17` | reject | report_data valid 64B but ≠ recomputed ladder |
+| E18 | `e18` | reject | timestamped document checked against the nonce that equals its TIME32 |
+
+## TIMESTAMPED ENVELOPE — stage `v3-check-timestamped-envelope` · generator `gen_timestamped_envelope.py`
+- **timestamped-happy** → accept (valid base = mutation baseline); `timestamped-pos-epoch`, `timestamped-pos-year-9999`, `timestamped-pos-max` → accept (E20 bounds)
+
+| rule | fixture | verdict | mutation |
+|---|---|---|---|
+| E1, E2 | `timestamped-challenge-unknown-member`, `timestamped-issued-at-duplicate` | reject | challenge with an unknown member; `issued_at` twice |
+| E8 | `timestamped-unknown-algorithm` | reject | algorithm `https://tinfoil.sh/report-data/v3` |
+| E15 | `timestamped-section-tampered` | reject | crypto_material changed after it was hashed |
+| E18 | `timestamped-nonce-document`, `timestamped-nonce-document-with-issued-at` | reject | a nonce document; one for TIME32 with `issued_at` added |
+| E19 | `timestamped-no-issued-at`, `timestamped-with-nonce`, `timestamped-v1-algorithm`, `timestamped-v1-algorithm-with-nonce` | reject | challenge with neither member, with both, with `issued_at` under report-data/v1 |
+| E20 | `timestamped-issued-at-number`, `timestamped-issued-at-uppercase`, `timestamped-issued-at-short`, `timestamped-issued-at-long`, `timestamped-out-of-range` | reject | `issued_at` as a JSON number, in uppercase, as 7 or 9 bytes; 2^53 under its correct ladder |
+| E21 | `timestamped-other-time`, `timestamped-relabeled-nonce-document` | reject | `issued_at` one second later; the report-data/v1 ladder over TIME32 |
 
 ## PROVENANCE — stage `v3-authenticate-provenance` · generator `gen_provenance()`
 - `[ ]` **provenance-happy** → accept (valid base = mutation baseline)

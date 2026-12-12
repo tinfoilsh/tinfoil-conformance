@@ -1,12 +1,12 @@
 # V3 Conformance Harness Spec
 
 > **Normative contract:** [CONFORMANCE_ADAPTER_SPEC.md](CONFORMANCE_ADAPTER_SPEC.md)
-> (v1.3.0) — the frozen adapter specification new SDKs port against. This
+> (v1.4.0) — the frozen adapter specification new SDKs port against. This
 > document is its informative companion: the rationale and the 1:1 map from v3
 > spec rules to the harness stages that reach them.
 > Companions: [V3_CONFORMANCE_INTERFACE.md](V3_CONFORMANCE_INTERFACE.md) (block
 > design), [SPEC_COVERAGE_V3.md](SPEC_COVERAGE_V3.md) (the authoritative
-> 121-rule matrix). Reference implementation: `tinfoil-go`
+> 125-rule matrix). Reference implementation: `tinfoil-go`
 > `cmd/tinfoil-conformance` + `verifier/conformance` (built `-tags
 > tinfoil_conformance`).
 >
@@ -176,6 +176,7 @@ somewhere in this flow. The block stages are optional and add *localization*
 | `v3-authenticate-approval` | key-signed approval bundle: pinned-key DSSE + Rekor v2 inclusion proofs ([CONFORMANCE_ADAPTER_SPEC §2.1](CONFORMANCE_ADAPTER_SPEC.md#21-approval-bundle-and-timestamp-stages-v12)) | B2 (key-signed verifier) |
 | `v3-verify-timestamp` | RFC 3161 timestamp response against the trusted root's timestamp authorities at the appraisal clock (same §2.1) | B2 (timestamp verifier) |
 | `v3-authenticate-containers` | container build attestations: the builds the document's config requires, each against its image's entry ([CONFORMANCE_ADAPTER_SPEC §2.2](CONFORMANCE_ADAPTER_SPEC.md#22-container-provenance-stage-v13)) | B2 (container provenance) |
+| `v3-check-timestamped-envelope` | timestamped document: strict parse + `issued_at` challenge + hash/report-data binding under report-data/v2 ([CONFORMANCE_ADAPTER_SPEC §2.3](CONFORMANCE_ADAPTER_SPEC.md#23-timestamped-envelope-stage-v14)) | B1 (timestamped document) |
 
 (Policy *comparison* B4b and channel-key recovery B6 are exercised inside
 `verify-attestation-v3` — POLICY_REJECTED attribution and the asserted accept
@@ -191,6 +192,7 @@ one field changed to violate the rule under test).
 | v3 spec part | rules | reached by (block stage) | fixture kind |
 |---|---|---|---|
 | SPEC_V3 §2.1 strict parsing (E1–E13); §4 REPORT_DATA ladder + nonce/section-hash binding (E14–E17); crypto_material / device_evidence | `E1–E17` | `v3-check-envelope` | reject (one violation) + accept (well-formed base) |
+| SPEC_V3 §2.2 timestamped challenge and `issued_at`; §4 report-data/v2 ladder; §5.3 a verifier accepts one kind of document | `E18–E21` | `v3-check-envelope` (E18) · `v3-check-timestamped-envelope`, the only stage that takes a timestamped document (`verify-attestation-v3` expects a nonce) | reject (one violation) + accept (well-formed base) |
 | SPEC_V3 §5 + POLICY_VALIDATION provenance: identity pin, DSSE-single, SCT/tlog/observer, legacy/dup-SCT, subject[0], predicate | `P1–P16` | `v3-authenticate-provenance` | reject + accept (synthetic Sigstore root) |
 | POLICY_VALIDATION §2 (AMD Table 23) + §2.1/§2.2 bits: TCB floors, guest_policy/platform_info exact, signer, vmpl, host/image/family, mitigation | `S1–S26` | `v3-authenticate-quote` (structural/vendor) · `v3-validate-quote` (policy) | reject + accept (synthetic AMD root, re-signed report) |
 | POLICY_VALIDATION §3 (Intel §3.1/§3.2) + §3.3/§3.4 bits + §3.2a QE report + collateral floor | `T1–T25` | `v3-authenticate-quote` · `v3-validate-quote` | reject + accept (synthetic Intel root + collateral) |

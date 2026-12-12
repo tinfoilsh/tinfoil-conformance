@@ -22,7 +22,8 @@
         "verify-attestation-v3",
         "v3-authenticate-approval",
         "v3-verify-timestamp",
-        "v3-authenticate-containers"
+        "v3-authenticate-containers",
+        "v3-check-timestamped-envelope"
       ]
     },
     "input": { "$ref": "input.schema.json" },
@@ -79,7 +80,7 @@
         "timestamp": {
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
-          "description": "v3-verify-timestamp: the TSTInfo genTime the accept must report, RFC 3339 in UTC at second precision (accept fixtures only)."
+          "description": "v3-verify-timestamp: the TSTInfo genTime the accept must report; v3-check-timestamped-envelope: the document's issued_at. RFC 3339 in UTC at second precision (accept fixtures only)."
         }
       },
       "allOf": [
@@ -102,7 +103,8 @@
               "v3-assemble-policy",
               "v3-authenticate-quote",
               "verify-attestation-v3",
-              "v3-authenticate-containers"
+              "v3-authenticate-containers",
+              "v3-check-timestamped-envelope"
             ]
           }
         }
