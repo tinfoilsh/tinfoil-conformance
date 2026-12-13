@@ -18,6 +18,7 @@ import sys
 # Format registry — must match verifier/envelope/envelope.go exactly.
 ATTESTATION_V3 = "https://tinfoil.sh/predicate/attestation/v3"
 REPORT_DATA_V1 = "https://tinfoil.sh/report-data/v1"
+REPORT_DATA_V2 = "https://tinfoil.sh/report-data/v2"
 CRYPTO_MATERIAL = "https://tinfoil.sh/crypto-material/v1"
 DEVICE_EVIDENCE = "https://tinfoil.sh/device-evidence/v1"
 SEV_REPORT_V1 = "https://tinfoil.sh/format/sev-snp-report/v1"
@@ -27,6 +28,7 @@ AMD_CRL = "https://tinfoil.sh/collateral/amd-crl/v1"
 
 REPO = "tinfoilsh/confidential-inference-proxy"
 NONCE = bytes(range(32))  # fixed; the fixture's nonce_hex must equal doc.challenge.nonce
+ISSUED_AT = 1797040000  # 2026-12-12T01:46:40Z, the time of the base timestamped document
 
 # Endorsed channel keys the document binds (hash-bound into the quote): a TLS
 # SPKI fingerprint and an HPKE public key, each a fixed 32-byte value in hex.
@@ -80,6 +82,30 @@ def base_doc(cm_items=None) -> dict:
         "device_evidence": b64(de),
         "collateral": [],
     }
+
+
+def time32(issued_at: int) -> bytes:
+    """TIME32, the 32 bytes that stand where the nonce does under report-data/v2."""
+    return b"\x00" * 24 + issued_at.to_bytes(8, "big")
+
+
+def ladder(label: str, nonce: bytes, d: dict) -> str:
+    """The report_data, in hex, that binds nonce and d's endorsed hashes under label."""
+    endorsed = d["cpu_evidence"]["endorsed"]
+    cmh, deh = bytes.fromhex(endorsed["crypto_material_hash"]), bytes.fromhex(endorsed["device_evidence_hash"])
+    return (sha(label.encode() + nonce + cmh + deh) + b"\x00" * 32).hex()
+
+
+def timestamped_doc(issued_at: int = ISSUED_AT) -> dict:
+    """base_doc as a timestamped document (SPEC_V3 §2.2): issued_at in place of
+    the nonce, bound by the report-data/v2 ladder over TIME32."""
+    d = base_doc()
+    d["challenge"] = {
+        "issued_at": issued_at.to_bytes(8, "big").hex(),
+        "report_data": ladder(REPORT_DATA_V2, time32(issued_at), d),
+        "report_data_algorithm": REPORT_DATA_V2,
+    }
+    return d
 
 
 def with_section(cm_obj=None, de_obj=None) -> dict:
@@ -197,18 +223,31 @@ def e17():  # challenge.report_data valid 64 bytes but != recomputed ladder
     return canon(d)
 
 
+def e18():  # a timestamped document answers no nonce, not even its own TIME32
+    return canon(timestamped_doc())
+
+
+def e19(issued_at):  # issued_at in a nonce document: a null or empty member is carried, not absent
+    d = base_doc()
+    d["challenge"]["issued_at"] = issued_at
+    return canon(d)
+
+
 MUTATIONS = {f"e{i}": fn for i, fn in enumerate(
     [e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17], start=1)}
 
 
-def fixture(fid: str, doc: bytes, accepted: bool) -> dict:
+E19 = {"e19-issued-at-null": None, "e19-issued-at-empty": ""}
+
+
+def fixture(fid: str, doc: bytes, accepted: bool, nonce: bytes = NONCE) -> dict:
     return {
         "id": fid,
         "stage": "v3-check-envelope",
         "input": {
             "schema_version": "1",
             "document_b64": b64(doc),
-            "nonce_hex": NONCE.hex(),
+            "nonce_hex": nonce.hex(),
             "repo": REPO,
         },
         "expected": {"accepted": accepted} if accepted else {"accepted": False, "code": "ENVELOPE_REJECTED"},
@@ -253,6 +292,9 @@ def main() -> None:
         fixtures.append(fixture(fid, canon(fn()), True))
     for rid, fn in MUTATIONS.items():
         fixtures.append(fixture(rid, fn(), False))
+    fixtures.append(fixture("e18", e18(), False, nonce=time32(ISSUED_AT)))
+    for fid, issued_at in E19.items():
+        fixtures.append(fixture(fid, e19(issued_at), False))
     for f in fixtures:
         with open(os.path.join(out, f["id"] + ".json"), "w") as fh:
             fh.write(json.dumps(f, indent=2) + "\n")

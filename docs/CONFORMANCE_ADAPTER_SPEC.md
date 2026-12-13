@@ -1,4 +1,4 @@
-# Conformance Adapter Specification — v1.3.0
+# Conformance Adapter Specification — v1.4.0
 
 The normative contract a tinfoil SDK implements to be driven by the shared v3
 conformance suite. An SDK that passes the suite under this contract rejects
@@ -15,8 +15,8 @@ public API surface an SDK exposes and the rule that the full-verify stage and
 [V3_CONFORMANCE_HARNESS_SPEC.md](V3_CONFORMANCE_HARNESS_SPEC.md)
 (rule→stage map), [SPEC_COVERAGE_V3.md](SPEC_COVERAGE_V3.md) (coverage matrix).
 
-Versioning: current contract version **1.3.0** (1.2.0 + the §2.2 stage,
-`v3-authenticate-containers`). Additive, backward-compatible
+Versioning: current contract version **1.4.0** (1.3.0 + the §2.3 stage,
+`v3-check-timestamped-envelope`). Additive, backward-compatible
 changes (new optional Input/expected fields, new stages) bump the minor;
 anything an existing adapter would break on bumps the major. `Input.schema_version`
 stays `"1"` for all 1.x.
@@ -55,6 +55,7 @@ RECOMMENDED (they localize failures but add no reach):
 | `v3-authenticate-approval` | key-signed approval bundle (DSSE under a pinned key, witnessed by Rekor v2 inclusion proofs) → the verifying key's hint (§2.1) |
 | `v3-verify-timestamp` | RFC 3161 timestamp response over given bytes, against the trusted root's timestamp authorities at the appraisal clock → genTime (§2.1) |
 | `v3-authenticate-containers` | container build attestations: the builds the document's config requires, each against its image's entry (§2.2) |
+| `v3-check-timestamped-envelope` | timestamped document: strict parse + `issued_at` challenge + endorsed-section hashes + report_data ladder under report-data/v2 only (§2.3) |
 
 Unimplemented stages MUST exit 20 (never 1 or a wrong verdict).
 
@@ -197,6 +198,57 @@ document. A container-provenance entry whose `digest` is not 64 lowercase hex
 characters, that has no `sigstore_bundle` or that has another member does not
 decode.
 
+### 2.3 Timestamped envelope stage (v1.4)
+
+A timestamped document (SPEC_V3 §2.2) binds the enclave's time in place of a
+verifier's nonce. It differs from a nonce document in its `challenge` alone:
+
+```json
+"challenge": {
+  "issued_at": "<8-byte lowercase hex>",
+  "report_data": "<64-byte lowercase hex>",
+  "report_data_algorithm": "https://tinfoil.sh/report-data/v2"
+}
+```
+
+`issued_at` is the time in whole seconds since the Unix epoch, as 8 bytes,
+big-endian: `000000006b1ca780` is 1797040000. `report_data` is the ladder of a
+nonce document with the label `https://tinfoil.sh/report-data/v2` and, where
+the nonce stands, `TIME32`: 24 zero bytes followed by the 8 bytes of
+`issued_at`.
+
+**`v3-check-timestamped-envelope`** is a RECOMMENDED block stage, the
+counterpart of `v3-check-envelope` for a timestamped document. It
+authenticates nothing and does not judge how old the time is: `issued_at`
+means nothing until the CPU evidence authenticates `report_data`. Input:
+`document_b64`. The stage adds no Input member and no accept output member,
+so an adapter built against 1.3 parses its fixtures and exits 20. It
+enforces, rejecting with `ENVELOPE_REJECTED`:
+
+- **Parse.** The strict parsing and the document and section shapes that
+  `v3-check-envelope` enforces.
+- **Challenge.** The challenge carries `issued_at` under the algorithm
+  `https://tinfoil.sh/report-data/v2`, and no `nonce`. A nonce document
+  rejects, and so does a challenge with both members, with neither, with
+  `issued_at` under `https://tinfoil.sh/report-data/v1`, or with any other
+  algorithm. A member whose value is `null` or `""` is carried: it is never
+  read as absent.
+- **Time.** `issued_at` is a string of exactly 16 lowercase hex characters
+  whose value is at most 253402300799 (`0000003afff4417f`, the last second
+  of year 9999). Another encoding of the same time rejects, a JSON number
+  included.
+- **Bindings.** Each endorsed hash equals the SHA-256 of its decoded
+  section, and `report_data` equals the ladder above.
+
+Accept output: `timestamp`, the member that `v3-verify-timestamp` defines,
+with `issued_at` as RFC 3339 in UTC at second precision (e.g.
+`2026-12-12T01:46:40Z`).
+
+`v3-check-envelope` rejects a timestamped document whatever `nonce_hex` is,
+the `TIME32` of the document included, and a nonce document whose challenge
+carries `issued_at`, `null` or `""` included. Malformed input (exit 30) is
+as for the other block stages that take a document.
+
 ## 3. Input semantics
 
 Shape: [`input.schema.json`](../schemas/v3/input.schema.json). Beyond the shape:
@@ -217,8 +269,8 @@ Shape: [`input.schema.json`](../schemas/v3/input.schema.json). Beyond the shape:
   document's echoed nonce — as the expected value.
 - `schema_version` MUST equal `"1"`; anything else is malformed (exit 30).
 - `document_b64` is the Input of the document stages (§2 table, first five
-  rows, and the §2.2 stage); the fixture schema requires it there and not for
-  the §2.1 stages.
+  rows, and the §2.2 and §2.3 stages); the fixture schema requires it there
+  and not for the §2.1 stages.
 - **`v3-authenticate-approval`** reads `bundle_json_b64` (base64 of the
   Sigstore bundle JSON), `signing_keys_pem` (array of ≥1 PEM `PUBLIC KEY`
   blocks, PKIX ECDSA P-256, the keys the adapter pins) and
@@ -231,6 +283,8 @@ Shape: [`input.schema.json`](../schemas/v3/input.schema.json). Beyond the shape:
 - **`v3-authenticate-containers`** reads `document_b64` and
   `sigstore_trusted_root_json_b64`. It compares no nonce, takes no pin and
   reads no clock.
+- **`v3-check-timestamped-envelope`** reads `document_b64` alone. It compares
+  no nonce, takes no pin and reads no clock.
 - When a document carries more than one reference-values entry of the same
   format (distinct ids — duplicate ids already reject at parse), the **first**
   entry in collateral order is used.
@@ -257,7 +311,8 @@ The §2.1 stages yield their own facts: `v3-authenticate-approval` MUST carry
 `v3-verify-timestamp` MUST carry `timestamp` (genTime, RFC 3339 UTC, second
 precision). A fixture's `expected` may declare either; the suite asserts it on
 accept exactly as it asserts the facts above. `v3-authenticate-containers`
-yields none.
+yields none. `v3-check-timestamped-envelope` MUST carry `timestamp` (the
+document's `issued_at`, in the same form).
 
 Measurements are laid out per platform, each register lowercase hex:
 
@@ -305,7 +360,7 @@ transparency-log timestamp is within **MaxFreshnessAge = 7 days** (future skew
 ## 6. Capabilities
 
 Shape: [`capabilities.schema.json`](../schemas/v3/capabilities.schema.json).
-Declares `stages_supported` (listing the §2.1 and §2.2 stage names when
+Declares `stages_supported` (listing the §2.1, §2.2 and §2.3 stage names when
 implemented — they add no capability flags), `synthetic_roots` (which vendor roots the
 adapter can inject), `freshness_enforced` (true for any SDK on the current v3
 verifier). The suite uses capabilities to gate fixtures; behavioral divergence

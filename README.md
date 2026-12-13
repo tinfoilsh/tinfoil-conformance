@@ -29,6 +29,7 @@ vectors/                Test fixtures, grouped by stage
     approval-bundle/    v3-authenticate-approval: key-signed approval bundles
     container-provenance/  v3-authenticate-containers: container build attestations
     rfc3161/            v3-verify-timestamp: RFC 3161 timestamp responses
+    timestamped-envelope/  v3-check-timestamped-envelope: timestamped documents
 harness/                Python test runner: spawns SDK binaries, diffs JSON
 fixturegen/             Synthetic-bundle generators for crafted fixtures
 .github/workflows/      Reusable workflows each SDK repo can call
