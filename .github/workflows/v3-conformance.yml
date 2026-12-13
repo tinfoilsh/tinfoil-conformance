@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: tinfoilsh/tinfoil-go
-          ref: a762ca4feaa2765de2123f762ad7455d8be1a499
+          ref: bd894d6672865c76eef79a07eab0d9cba6e2eabe
           path: sdks/tinfoil-go
           token: ${{ secrets.SDK_TOKEN || github.token }}
       - name: Run the shared v3 fixtures through the harness
