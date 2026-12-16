@@ -1,0 +1,17 @@
+{
+  "id": "gateway-tools-only",
+  "stage": "client-scope-cache",
+  "input": {
+    "schema_version": "1",
+    "route": "gateway",
+    "user_cache_secret": "test-secret",
+    "request_path": "/v1/chat/completions",
+    "request_body_b64": "eyJtb2RlbCI6InRlc3QtbW9kZWwiLCJ0b29scyI6W3sidHlwZSI6ImZ1bmN0aW9uIiwiZnVuY3Rpb24iOnsibmFtZSI6Imxvb2t1cCIsImRlc2NyaXB0aW9uIjoiTG9vayBhIHdvcmQgdXAuIiwicGFyYW1ldGVycyI6eyJ0eXBlIjoib2JqZWN0IiwicHJvcGVydGllcyI6e319fX1dLCJtZXNzYWdlcyI6W119"
+  },
+  "expected": {
+    "accepted": true,
+    "user_cache_secret": "KqdnLRGE_WzkenhJak71wArWVJYxTL01IFGkqxcX3Q4",
+    "cache_salt": "F2pNViQ1aUPagy4IE_5pVQqz2FJKADsdYuTEsV0tFes",
+    "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; t=9dbdca2a980b22d40987b4c1ffdb2d68; n=174"
+  }
+}

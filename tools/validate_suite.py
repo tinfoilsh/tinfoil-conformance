@@ -8,7 +8,8 @@ Two jobs, both fail-closed (non-zero exit):
      each stage requires, read from the fixture schema's per-stage if/then
      rules, plus each member's type/pattern/encoding), and the accept/reject +
      code invariants (code present and in the closed taxonomy iff
-     accepted=false; accept facts only on accepts).
+     accepted=false; accept facts only on accepts; the accept facts that the
+     schema requires together).
   2. Parse the coverage matrix (docs/SPEC_COVERAGE_V3.md) and assert every rule
      is accounted for — fixtured `[x]` or documented-by-design `[~]`, zero open
      `[ ]` — then print the per-layer tally.
@@ -40,16 +41,20 @@ ACCEPT_FACTS = set(EXPECTED_PROPS) - {"accepted", "code"}
 
 
 def _stage_input_rules():
-    """{stage: (required input members, per-member spec overrides)} from the
-    fixture schema's `allOf` if/then rules keyed on `stage`."""
+    """{stage: (required input members, per-member spec overrides, per-member
+    spec overrides of `expected`)} from the fixture schema's `allOf` if/then
+    rules keyed on `stage`."""
     rules = {}
     for rule in _FIXTURE.get("allOf", []):
         cond = rule.get("if", {}).get("properties", {}).get("stage", {})
         stages = [cond["const"]] if "const" in cond else cond.get("enum", [])
-        inp = rule.get("then", {}).get("properties", {}).get("input", {})
+        then = rule.get("then", {}).get("properties", {})
+        inp = then.get("input", {})
+        exp = then.get("expected", {})
         for s in stages:
-            req, over = rules.get(s, ([], {}))
-            rules[s] = (req + inp.get("required", []), {**over, **inp.get("properties", {})})
+            req, over, exp_over = rules.get(s, ([], {}, {}))
+            rules[s] = (req + inp.get("required", []), {**over, **inp.get("properties", {})},
+                        {**exp_over, **exp.get("properties", {})})
     return rules
 
 
@@ -74,6 +79,10 @@ def _check_value(name, value, spec, errs):
                 errs.append(f"{name} is not valid base64")
         if "pattern" in spec and not re.match(spec["pattern"], value):
             errs.append(f"{name} does not match {spec['pattern']}")
+        if len(value) < spec.get("minLength", 0):
+            errs.append(f"{name} is shorter than {spec['minLength']}")
+        if "enum" in spec and value not in spec["enum"]:
+            errs.append(f"{name} is not one of {spec['enum']}")
     elif t == "boolean":
         if not isinstance(value, bool):
             errs.append(f"{name} is not a bool")
@@ -117,7 +126,7 @@ def validate_fixture(path):
         return errs
     if not set(inp) <= set(INPUT_PROPS):
         errs.append(f"input has unknown keys {sorted(set(inp) - set(INPUT_PROPS))}")
-    required, overrides = STAGE_INPUT.get(stage, ([], {}))
+    required, overrides, expected_overrides = STAGE_INPUT.get(stage, ([], {}, {}))
     for key in _INPUT.get("required", []) + required:
         if key not in inp:
             errs.append(f"input.{key} missing (required for {stage})")
@@ -129,7 +138,10 @@ def validate_fixture(path):
         errs.append(f"expected has unknown keys {sorted(set(exp) - set(EXPECTED_PROPS))}")
         return errs
     for key, v in exp.items():
-        _check_value(f"expected.{key}", v, EXPECTED_PROPS[key], errs)
+        _check_value(f"expected.{key}", v, {**EXPECTED_PROPS[key], **expected_overrides.get(key, {})}, errs)
+    for key, needed in _FIXTURE["properties"]["expected"].get("dependentRequired", {}).items():
+        if key in exp and not set(needed) <= set(exp):
+            errs.append(f"expected.{key} is declared without {sorted(set(needed) - set(exp))}")
     if not isinstance(exp.get("accepted"), bool):
         errs.append("expected.accepted missing/not a bool")
     elif exp["accepted"] and "code" in exp:

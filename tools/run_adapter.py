@@ -5,12 +5,14 @@ Usage: run_adapter.py --adapter "cmd args..." [--dirs d1,d2 | fixture.json ...]
 
 For every fixture: pipe input JSON to `cmd <stage>`, then assert the verdict
 (exit code + accepted), the declared reject code, and any declared accept facts
-(code_digest, measurements, channel keys, signing_key_hint, timestamp). An
-adapter that does not answer a fixture in time fails it. Exit nonzero on any
-mismatch.
+(code_digest, measurements, channel keys, signing_key_hint, timestamp). For
+client-scope-cache it asserts the request that the client sends. An adapter
+that does not answer a fixture in time fails it. Exit nonzero on any mismatch.
 """
 
 import argparse
+import base64
+import decimal
 import glob
 import json
 import os
@@ -23,6 +25,47 @@ EXIT_ACCEPTED, EXIT_REJECTED, EXIT_UNSUPPORTED, EXIT_MALFORMED = 0, 10, 20, 30
 FIXTURE_TIMEOUT_S = 30
 FACTS = ("code_digest", "code_measurement", "enclave_measurement",
          "tls_public_key_fp", "hpke_public_key", "signing_key_hint", "timestamp")
+CACHE_SCOPE_STAGE = "client-scope-cache"
+# The body members that a client-scope-cache fixture declares together.
+CACHE_MEMBERS = ("user_cache_secret", "cache_salt")
+
+
+def json_object(body):
+    """The body as a JSON object whose numbers keep their precision, or None."""
+    try:
+        value = json.loads(body, parse_float=decimal.Decimal)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def check_scoped_request(inp, exp, got):
+    """What a client-scope-cache accept must send: the declared cache members
+    in a body that is otherwise the input's, or the input body as it is when
+    none is declared; and the declared header, or none."""
+    body = base64.b64decode(inp["request_body_b64"])
+    try:
+        sent = base64.b64decode(got.get("request_body_b64"), validate=True)
+    except (TypeError, ValueError):
+        return ["request_body_b64: missing or not base64"]
+    errs = []
+    if all(member in exp for member in CACHE_MEMBERS):
+        want, have = json_object(body), json_object(sent)
+        if have is None:
+            errs.append("request_body_b64: the sent body is not a JSON object")
+        else:
+            for member in CACHE_MEMBERS:
+                if have.get(member) != exp[member]:
+                    errs.append(f"{member}: got {json.dumps(have.get(member))[:80]}, want {json.dumps(exp[member])}")
+                want.pop(member, None)
+                have.pop(member, None)
+            if have != want:
+                errs.append("request_body_b64: the sent body changes another member of the input body")
+    elif sent != body:
+        errs.append("request_body_b64: the sent body is not the input body")
+    if got.get("cache_hints") != exp.get("cache_hints"):
+        errs.append(f"cache_hints: got {json.dumps(got.get('cache_hints'))}, want {json.dumps(exp.get('cache_hints'))}")
+    return errs
 
 
 def run_fixture(adapter, path):
@@ -50,6 +93,8 @@ def run_fixture(adapter, path):
             for k in FACTS:
                 if k in exp and got.get(k) != exp[k]:
                     errs.append(f"{k}: got {json.dumps(got.get(k))[:80]}, want {json.dumps(exp[k])[:80]}")
+            if f["stage"] == CACHE_SCOPE_STAGE:
+                errs.extend(check_scoped_request(f["input"], exp, got))
     else:
         if proc.returncode not in (EXIT_REJECTED, EXIT_MALFORMED) or out.get("accepted"):
             errs.append(f"accepted (exit {proc.returncode}), want reject {exp.get('code')}")

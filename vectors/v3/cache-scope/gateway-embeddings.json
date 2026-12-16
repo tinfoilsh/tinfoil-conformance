@@ -1,0 +1,14 @@
+{
+  "id": "gateway-embeddings",
+  "stage": "client-scope-cache",
+  "input": {
+    "schema_version": "1",
+    "route": "gateway",
+    "user_cache_secret": "test-secret",
+    "request_path": "/v1/embeddings",
+    "request_body_b64": "eyJtb2RlbCI6InRlc3QtbW9kZWwiLCJpbnB1dCI6ImhlbGxvIiwidXNlcl9jYWNoZV9zZWNyZXQiOiJjYWxsZXItc2VjcmV0In0="
+  },
+  "expected": {
+    "accepted": true
+  }
+}

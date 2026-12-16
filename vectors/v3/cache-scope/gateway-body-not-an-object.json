@@ -1,0 +1,14 @@
+{
+  "id": "gateway-body-not-an-object",
+  "stage": "client-scope-cache",
+  "input": {
+    "schema_version": "1",
+    "route": "gateway",
+    "user_cache_secret": "test-secret",
+    "request_path": "/v1/chat/completions",
+    "request_body_b64": "WyJoZWxsbyJd"
+  },
+  "expected": {
+    "accepted": true
+  }
+}
