@@ -23,7 +23,8 @@
         "v3-authenticate-approval",
         "v3-verify-timestamp",
         "v3-authenticate-containers",
-        "v3-check-timestamped-envelope"
+        "v3-check-timestamped-envelope",
+        "client-scope-cache"
       ]
     },
     "input": { "$ref": "input.schema.json" },
@@ -81,7 +82,27 @@
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
           "description": "v3-verify-timestamp: the TSTInfo genTime the accept must report; v3-check-timestamped-envelope: the document's issued_at. RFC 3339 in UTC at second precision (accept fixtures only)."
+        },
+        "user_cache_secret": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "client-scope-cache: the user_cache_secret member of the body that the client sends, declared together with cache_salt. With neither declared, the body must be sent as it is."
+        },
+        "cache_salt": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "client-scope-cache: the cache_salt member of the body that the client sends, declared together with user_cache_secret."
+        },
+        "cache_hints": {
+          "type": "string",
+          "pattern": "^v=1; p=[0-9a-f]{32}(; [ktsuc]=[0-9a-f]{32})*; n=[0-9]+$",
+          "description": "client-scope-cache: the value of the X-Tinfoil-Cache-Hints header that the client sets. When it is not declared, the client must set no such header."
         }
+      },
+      "dependentRequired": {
+        "user_cache_secret": ["cache_salt"],
+        "cache_salt": ["user_cache_secret"],
+        "cache_hints": ["user_cache_secret"]
       },
       "allOf": [
         {
@@ -129,6 +150,15 @@
             "required": ["timestamp_response_b64", "timestamp_input_b64", "verification_time_unix"],
             "properties": { "verification_time_unix": { "minimum": 1 } }
           }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "stage": { "const": "client-scope-cache" } } },
+      "then": {
+        "properties": {
+          "input": { "required": ["route", "user_cache_secret", "request_path", "request_body_b64"] },
+          "expected": { "properties": { "accepted": { "const": true } } }
         }
       }
     }

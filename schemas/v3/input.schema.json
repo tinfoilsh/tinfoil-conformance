@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://tinfoil.sh/conformance/v3/input.schema.json",
   "title": "v3 conformance adapter Input",
-  "description": "The stdin JSON an adapter reads. Document stages take a v3 document, the verifier nonce, the pinned repo, and the synthetic trust anchors it was produced under; v3-authenticate-approval takes a key-signed approval bundle with its pinned keys and artifact digest; v3-verify-timestamp takes an RFC 3161 response with the bytes it covers and the appraisal clock; v3-check-timestamped-envelope takes a timestamped v3 document and no nonce. Which members a stage requires is stated in fixture.schema.json. Empty/absent anchor fields select the embedded production roots.",
+  "description": "The stdin JSON an adapter reads. Document stages take a v3 document, the verifier nonce, the pinned repo, and the synthetic trust anchors it was produced under; v3-authenticate-approval takes a key-signed approval bundle with its pinned keys and artifact digest; v3-verify-timestamp takes an RFC 3161 response with the bytes it covers and the appraisal clock; v3-check-timestamped-envelope takes a timestamped v3 document and no nonce; client-scope-cache takes a client route, the client's cache secret and one request. Which members a stage requires is stated in fixture.schema.json. Empty/absent anchor fields select the embedded production roots.",
   "type": "object",
   "required": ["schema_version"],
   "additionalProperties": false,
@@ -20,6 +20,10 @@
     "signing_keys_pem": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "v3-authenticate-approval: the pinned approval signing keys, each a PEM \"PUBLIC KEY\" block (PKIX, ECDSA P-256); the bundle's hint must name one of them" },
     "artifact_digest_hex": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "v3-authenticate-approval: SHA-256 of the approved artifact, 64 lowercase hex; some subject of the signed statement must carry it as its sha256 digest" },
     "timestamp_response_b64": { "type": "string", "contentEncoding": "base64", "description": "v3-verify-timestamp: base64 DER TimeStampResp under test" },
-    "timestamp_input_b64": { "type": "string", "contentEncoding": "base64", "description": "v3-verify-timestamp: base64 of the bytes the message imprint covers (the TSTInfo messageImprint must be their SHA-256)" }
+    "timestamp_input_b64": { "type": "string", "contentEncoding": "base64", "description": "v3-verify-timestamp: base64 of the bytes the message imprint covers (the TSTInfo messageImprint must be their SHA-256)" },
+    "route": { "type": "string", "enum": ["router", "gateway"], "description": "client-scope-cache: the client that shapes the request, a router client or a gateway client" },
+    "user_cache_secret": { "type": "string", "minLength": 1, "description": "client-scope-cache: the client's UserCacheSecret option" },
+    "request_path": { "type": "string", "pattern": "^/", "description": "client-scope-cache: the URL path of the request, a POST with Content-Type application/json" },
+    "request_body_b64": { "type": "string", "contentEncoding": "base64", "description": "client-scope-cache: base64 of the request body as the caller wrote it" }
   }
 }

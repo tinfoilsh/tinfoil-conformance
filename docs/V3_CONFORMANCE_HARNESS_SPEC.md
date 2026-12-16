@@ -1,7 +1,7 @@
 # V3 Conformance Harness Spec
 
 > **Normative contract:** [CONFORMANCE_ADAPTER_SPEC.md](CONFORMANCE_ADAPTER_SPEC.md)
-> (v1.4.0) — the frozen adapter specification new SDKs port against. This
+> (v1.5.0) — the frozen adapter specification new SDKs port against. This
 > document is its informative companion: the rationale and the 1:1 map from v3
 > spec rules to the harness stages that reach them.
 > Companions: [V3_CONFORMANCE_INTERFACE.md](V3_CONFORMANCE_INTERFACE.md) (block
@@ -177,6 +177,7 @@ somewhere in this flow. The block stages are optional and add *localization*
 | `v3-verify-timestamp` | RFC 3161 timestamp response against the trusted root's timestamp authorities at the appraisal clock (same §2.1) | B2 (timestamp verifier) |
 | `v3-authenticate-containers` | container build attestations: the builds the document's config requires, each against its image's entry ([CONFORMANCE_ADAPTER_SPEC §2.2](CONFORMANCE_ADAPTER_SPEC.md#22-container-provenance-stage-v13)) | B2 (container provenance) |
 | `v3-check-timestamped-envelope` | timestamped document: strict parse + `issued_at` challenge + hash/report-data binding under report-data/v2 ([CONFORMANCE_ADAPTER_SPEC §2.3](CONFORMANCE_ADAPTER_SPEC.md#23-timestamped-envelope-stage-v14)) | B1 (timestamped document) |
+| `client-scope-cache` | request shaping of a router or gateway client: the cache members of the body and the `X-Tinfoil-Cache-Hints` header ([CONFORMANCE_ADAPTER_SPEC §2.4](CONFORMANCE_ADAPTER_SPEC.md#24-cache-scope-stage-v15)) | — (the product client, not the verifier) |
 
 (Policy *comparison* B4b and channel-key recovery B6 are exercised inside
 `verify-attestation-v3` — POLICY_REJECTED attribution and the asserted accept
