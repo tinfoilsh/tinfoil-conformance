@@ -34,10 +34,12 @@ JSON_NUMBERS = (int, decimal.Decimal)
 
 
 def json_object(body):
-    """The body as a JSON object whose numbers keep their precision, or None."""
+    """The body as a JSON object whose numbers keep their precision, or None
+    when it is not one or holds a number that no exact decimal can hold, such
+    as one whose exponent is beyond the decimal limit."""
     try:
         value = json.loads(body, parse_float=decimal.Decimal)
-    except ValueError:
+    except (ValueError, decimal.InvalidOperation):
         return None
     return value if isinstance(value, dict) else None
 
@@ -84,7 +86,7 @@ def check_scoped_request(inp, exp, got):
     if all(member in exp for member in CACHE_MEMBERS):
         want, have = json_object(body), json_object(sent)
         if have is None:
-            errs.append("request_body_b64: the sent body is not a JSON object")
+            errs.append("request_body_b64: the sent body is not a JSON object, or holds a number out of range")
         else:
             for member in CACHE_MEMBERS:
                 if have.get(member) != exp[member]:
