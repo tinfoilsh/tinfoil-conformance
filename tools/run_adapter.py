@@ -39,6 +39,12 @@ def json_object(body):
     return value if isinstance(value, dict) else None
 
 
+def json_text(value):
+    """A value of a sent body as JSON text for a failure message. An exact
+    decimal, which json cannot write, is shown as the nearest float."""
+    return json.dumps(value, default=float)
+
+
 def check_scoped_request(inp, exp, got):
     """What a client-scope-cache accept must send: the declared cache members
     in a body that is otherwise the input's, or the input body as it is when
@@ -56,7 +62,7 @@ def check_scoped_request(inp, exp, got):
         else:
             for member in CACHE_MEMBERS:
                 if have.get(member) != exp[member]:
-                    errs.append(f"{member}: got {json.dumps(have.get(member))[:80]}, want {json.dumps(exp[member])}")
+                    errs.append(f"{member}: got {json_text(have.get(member))[:80]}, want {json.dumps(exp[member])}")
                 want.pop(member, None)
                 have.pop(member, None)
             if have != want:
