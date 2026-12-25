@@ -1,0 +1,14 @@
+{
+  "id": "router-embeddings",
+  "stage": "client-scope-cache",
+  "input": {
+    "schema_version": "1",
+    "route": "router",
+    "user_cache_secret": "test-secret",
+    "request_path": "/v1/embeddings",
+    "request_body_b64": "eyJtb2RlbCI6InRlc3QtbW9kZWwiLCJpbnB1dCI6ImhlbGxvIn0="
+  },
+  "expected": {
+    "accepted": true
+  }
+}

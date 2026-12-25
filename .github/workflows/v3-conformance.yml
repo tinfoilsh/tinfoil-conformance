@@ -48,6 +48,9 @@ jobs:
         run: |
           set -euo pipefail
           for d in "$GITHUB_WORKSPACE"/vectors/v3/*/; do
+            # cache-scope drives the product client, which this harness of the
+            # verifier does not.
+            if [ "$(basename "$d")" = cache-scope ]; then continue; fi
             echo "== $(basename "$d")"
             TINFOIL_CONFORMANCE_FIXTURES="$d" \
               go test -count=1 -tags tinfoil_conformance -run TestFixtures ./verify/conformance/

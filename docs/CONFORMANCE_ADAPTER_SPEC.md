@@ -1,4 +1,4 @@
-# Conformance Adapter Specification — v1.4.0
+# Conformance Adapter Specification — v1.5.0
 
 The normative contract a tinfoil SDK implements to be driven by the shared v3
 conformance suite. An SDK that passes the suite under this contract rejects
@@ -15,8 +15,8 @@ public API surface an SDK exposes and the rule that the full-verify stage and
 [V3_CONFORMANCE_HARNESS_SPEC.md](V3_CONFORMANCE_HARNESS_SPEC.md)
 (rule→stage map), [SPEC_COVERAGE_V3.md](SPEC_COVERAGE_V3.md) (coverage matrix).
 
-Versioning: current contract version **1.4.0** (1.3.0 + the §2.3 stage,
-`v3-check-timestamped-envelope`). Additive, backward-compatible
+Versioning: current contract version **1.5.0** (1.4.0 + the §2.4 stage,
+`client-scope-cache`). Additive, backward-compatible
 changes (new optional Input/expected fields, new stages) bump the minor;
 anything an existing adapter would break on bumps the major. `Input.schema_version`
 stays `"1"` for all 1.x.
@@ -56,6 +56,7 @@ RECOMMENDED (they localize failures but add no reach):
 | `v3-verify-timestamp` | RFC 3161 timestamp response over given bytes, against the trusted root's timestamp authorities at the appraisal clock → genTime (§2.1) |
 | `v3-authenticate-containers` | container build attestations: the builds the document's config requires, each against its image's entry (§2.2) |
 | `v3-check-timestamped-envelope` | timestamped document: strict parse + `issued_at` challenge + endorsed-section hashes + report_data ladder under report-data/v2 only (§2.3) |
+| `client-scope-cache` | request shaping of a router or gateway client: the cache members of the body and the `X-Tinfoil-Cache-Hints` header (§2.4) |
 
 Unimplemented stages MUST exit 20 (never 1 or a wrong verdict).
 
@@ -249,6 +250,125 @@ the `TIME32` of the document included, and a nonce document whose challenge
 carries `issued_at`, `null` or `""` included. Malformed input (exit 30) is
 as for the other block stages that take a document.
 
+### 2.4 Cache scope stage (v1.5)
+
+A router client and a gateway client scope the prompt cache of a request.
+They write two values derived from a cache secret into its body, and a
+gateway client adds a header of keyed tokens, the cache hints, by which a
+gateway can keep requests that share a prompt prefix on one replica without
+reading the prompt. The client specification is normative for these rules;
+this section restates what the stage enforces.
+
+**`client-scope-cache`** is a RECOMMENDED stage, and the only one that drives
+the product client instead of the verifier: it runs the SDK's own request
+shaping, the layer that runs before a body is sealed or sent over a pinned
+connection, on one request. Like a block stage it MAY reach an internal
+module. It contacts nothing and verifies nothing. Input: `route` (`router`
+or `gateway`, the client that shapes the request), `user_cache_secret` (the
+client's `UserCacheSecret` option), and `request_path` and
+`request_body_b64`, the path and the body of a `POST` with
+`Content-Type: application/json`. A credential on the request changes
+nothing. The stage rejects nothing: every fixture is an accept.
+
+- **Scoped requests.** A request is scoped when its path ends with
+  `/chat/completions`, `/completions` or `/responses` and its body is exactly
+  one JSON object. Any other request is sent with its body as it is, byte for
+  byte, and with no header but the empty hint of a gateway client (Empty
+  hint).
+- **Secret.** `R` is the body's `user_cache_secret` when that is a non-empty
+  string, and the client's secret otherwise, as UTF-8 bytes.
+- **Body.** The client sets the body member `user_cache_secret` to the
+  unpadded base64url of
+  `HKDF-SHA256(IKM = R, salt = empty, info = "tinfoil/client-cache-secret/v1", L = 32)`
+  and the member `cache_salt` to the same with the info
+  `"tinfoil/client-cache-salt/v2"`, replacing a caller's value for either,
+  whatever it is. Every other member keeps its value, and numbers keep their
+  precision.
+- **Hints.** On a scoped request a gateway client sets
+  `X-Tinfoil-Cache-Hints` to
+  `v=1; p=<token>; k=<token>; t=<token>; s=<token>; u=<token>; c=<token>; w=<0 or 1>; h=<0 or 1>; n=<decimal>`:
+  the members in this order, separated by `; `. `token(name, input)` is the
+  first 16 bytes of `HMAC-SHA256(K, name || 0x00 || input)` in lowercase hex,
+  with
+  `K = HKDF-SHA256(IKM = R, salt = empty, info = "tinfoil/client-cache-hints/v1", L = 32)`
+  and `name` the member's letter. `p` has an empty input. `k` has the UTF-8
+  bytes of the body's `prompt_cache_key`, and is left out unless that is a
+  non-empty string. `t`, `s` and `u` have the flattening of the tools field,
+  of the system field and of the user field, each within a budget of 1024
+  bytes of its own; `c` has the flattening of the user field within a budget
+  of 16384 bytes, followed by a frame of the decimal digits of the user
+  field's `strings` (Sizes), so that its cost does not grow with the message
+  and the whole length still tells two long messages apart. A token whose
+  flattening is empty is left out. `w` is `1` when the flattenings of `t` and
+  of `s` have 1020 bytes or more together, and `0` otherwise: the tools and
+  the system prompt then fill one budget, which a flattening may end up to 4
+  bytes short of. `h` is `1` when the request continues a conversation (Later
+  turn), and `0` otherwise. `n` is the size of the prompt's text (Sizes).
+  `w`, `h` and `n` are always present. A router client sets no such header.
+- **Empty hint.** To a request that is not scoped and that names a model,
+  which is when its body is exactly one JSON object with a string `model`
+  member, a gateway client adds `X-Tinfoil-Cache-Hints` as
+  `v=1; p=<token>; n=<decimal>`: `p` as above with the client's secret as
+  `R`, also when the body carries a `user_cache_secret`, and `n` the number
+  of bytes of the body. It has neither `w` nor `h`. A request that is not
+  scoped and names no model has no header, and a router client sets none.
+- **Fields.** The tools field is the body's `tools`. For a path that ends
+  with `/chat/completions`, the system field is the `content` of the first
+  object of `messages` whose `role` is `system` or `developer`, and the user
+  field that of the first whose `role` is `user`. For `/responses`, the
+  system field is `instructions`, or when that is absent or `null` the
+  `content` of the first object of `input` whose `role` is `system` or
+  `developer`; the user field is `input` when it is a string, and the
+  `content` of its first object whose `role` is `user` when it is an array;
+  a body with a `previous_response_id` that is present and not `null` has no
+  user field, since its input holds the latest turn and not the first. For
+  `/completions` the system field is `prompt`, and there is no user field: a
+  bare prompt opens no conversation.
+- **Flattening.** A value flattens into frames, each a 4-byte big-endian
+  length followed by that many bytes: a string into a frame of its UTF-8
+  bytes; `true` and `false` into a frame of that word; a number into a frame
+  of its token as the body writes it; an array into the frames of its
+  elements in order; an object into, for each member in ascending byte order
+  of the names, a frame of the name and then the frames of the value; `null`
+  and an absent field into nothing. Within a budget, a frame is written only
+  while more than 4 bytes of the budget remain, and its content is cut to the
+  bytes that remain after its length, which is the length of the content
+  kept. The cut counts bytes and may fall inside a character.
+- **Sizes.** `strings(v)` is the number of bytes of the strings in a value:
+  for a string the length of its UTF-8 bytes; for an array the sum over its
+  elements; for an object the sum over the values of its members, whose names
+  do not count; and 0 for a number, a boolean, `null` and an absent value.
+  `text(v)` is the text of a message's content or of a tool's output: for a
+  string the length of its UTF-8 bytes; for an array the sum of `strings` of
+  the `text` member of each element that is an object; and 0 for anything
+  else. `n` is `strings(tools)` plus, for `/chat/completions`, the items of
+  `messages`; for `/responses`, `strings(instructions)` and the items of
+  `input`; and for `/completions`, `strings(prompt)`. The items of an array
+  count, for each element that is an object, `text(content) +
+  strings(tool_calls) + strings(arguments) + text(output)`; a `messages` or
+  an `input` that is not an array counts its `strings`. So an inline image,
+  audio or file adds nothing to `n`.
+- **Later turn.** A request continues a conversation when an element of its
+  history is an object whose `role` is `assistant` or whose `type` is
+  `function_call` or `reasoning`, or when a `/responses` body has a
+  `previous_response_id` that is present and not `null`. The history is
+  `input` for `/responses` and `messages` for the other two endpoints, when
+  that member is an array.
+
+Accept output: `request_body_b64`, the body that the client sends, and
+`cache_hints`, the value of the header, absent when the client sets none. A
+fixture's `expected` declares `user_cache_secret` and `cache_salt` together,
+the two members of the body that is sent, and it may declare `cache_hints`,
+with them or alone. The suite asserts all three on every accept. With the two
+members declared, the sent body is a JSON object that carries them with
+these values and every other member of the input body with its value; with
+neither declared, the sent body is the input body byte for byte.
+`cache_hints` equals the declared value, and is absent when the fixture
+declares none.
+
+Malformed input (exit 30): a `route` other than the two, an empty
+`user_cache_secret`, or undecodable base64.
+
 ## 3. Input semantics
 
 Shape: [`input.schema.json`](../schemas/v3/input.schema.json). Beyond the shape:
@@ -270,7 +390,7 @@ Shape: [`input.schema.json`](../schemas/v3/input.schema.json). Beyond the shape:
 - `schema_version` MUST equal `"1"`; anything else is malformed (exit 30).
 - `document_b64` is the Input of the document stages (§2 table, first five
   rows, and the §2.2 and §2.3 stages); the fixture schema requires it there
-  and not for the §2.1 stages.
+  and not for the §2.1 and §2.4 stages.
 - **`v3-authenticate-approval`** reads `bundle_json_b64` (base64 of the
   Sigstore bundle JSON), `signing_keys_pem` (array of ≥1 PEM `PUBLIC KEY`
   blocks, PKIX ECDSA P-256, the keys the adapter pins) and
@@ -285,6 +405,9 @@ Shape: [`input.schema.json`](../schemas/v3/input.schema.json). Beyond the shape:
   reads no clock.
 - **`v3-check-timestamped-envelope`** reads `document_b64` alone. It compares
   no nonce, takes no pin and reads no clock.
+- **`client-scope-cache`** reads `route`, `user_cache_secret`, `request_path`
+  and `request_body_b64` (base64 of the request body as the caller wrote it).
+  It takes no document, no root and no clock.
 - When a document carries more than one reference-values entry of the same
   format (distinct ids — duplicate ids already reject at parse), the **first**
   entry in collateral order is used.
@@ -312,7 +435,9 @@ The §2.1 stages yield their own facts: `v3-authenticate-approval` MUST carry
 precision). A fixture's `expected` may declare either; the suite asserts it on
 accept exactly as it asserts the facts above. `v3-authenticate-containers`
 yields none. `v3-check-timestamped-envelope` MUST carry `timestamp` (the
-document's `issued_at`, in the same form).
+document's `issued_at`, in the same form). `client-scope-cache` MUST carry
+`request_body_b64`, and `cache_hints` when the client sets the header; the
+suite asserts them as §2.4 says.
 
 Measurements are laid out per platform, each register lowercase hex:
 
@@ -360,7 +485,7 @@ transparency-log timestamp is within **MaxFreshnessAge = 7 days** (future skew
 ## 6. Capabilities
 
 Shape: [`capabilities.schema.json`](../schemas/v3/capabilities.schema.json).
-Declares `stages_supported` (listing the §2.1, §2.2 and §2.3 stage names when
+Declares `stages_supported` (listing the §2.1 to §2.4 stage names when
 implemented — they add no capability flags), `synthetic_roots` (which vendor roots the
 adapter can inject), `freshness_enforced` (true for any SDK on the current v3
 verifier). The suite uses capabilities to gate fixtures; behavioral divergence
@@ -403,7 +528,8 @@ python3 tools/run_adapter.py --adapter "<cmd>" [--dirs a,b,...]  # drive any ada
 ```
 
 `run_adapter.py` asserts, per fixture: the verdict (exit code + `accepted`),
-the declared `expected.code`, and every declared accept fact. An adapter that
+the declared `expected.code`, and every declared accept fact, and for
+`client-scope-cache` the request that the client sends (§2.4). An adapter that
 has not answered a fixture after 30 seconds fails it. An adapter is
 conforming at a given suite revision when it passes all fixtures its
 capabilities cover.

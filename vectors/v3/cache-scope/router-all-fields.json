@@ -1,0 +1,16 @@
+{
+  "id": "router-all-fields",
+  "stage": "client-scope-cache",
+  "input": {
+    "schema_version": "1",
+    "route": "router",
+    "user_cache_secret": "test-secret",
+    "request_path": "/v1/chat/completions",
+    "request_body_b64": "eyJtb2RlbCI6InRlc3QtbW9kZWwiLCJwcm9tcHRfY2FjaGVfa2V5Ijoic3BlYyIsInRvb2xzIjpbeyJzdHJpY3QiOnRydWUsIm5hbWUiOiJmIiwibiI6MS41fV0sIm1lc3NhZ2VzIjpbeyJyb2xlIjoic3lzdGVtIiwiY29udGVudCI6InN5cyJ9LHsicm9sZSI6InVzZXIiLCJjb250ZW50IjoiaGVsbG8ifV19"
+  },
+  "expected": {
+    "accepted": true,
+    "user_cache_secret": "KqdnLRGE_WzkenhJak71wArWVJYxTL01IFGkqxcX3Q4",
+    "cache_salt": "F2pNViQ1aUPagy4IE_5pVQqz2FJKADsdYuTEsV0tFes"
+  }
+}
