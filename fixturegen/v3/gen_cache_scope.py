@@ -395,6 +395,12 @@ def gateway_empty_system_string():
     return GATEWAY, CHAT_PATH, chat([message("system", ""), message("user", "hello")])
 
 
+def gateway_empty_user_string():
+    """An empty user message has both of its tokens: u covers a frame of length zero, and c that
+    frame and a length of 0."""
+    return GATEWAY, CHAT_PATH, chat([message("user", "")])
+
+
 def gateway_developer_role():
     """A system message under the role developer: the s of gateway-all-tokens."""
     return GATEWAY, CHAT_PATH, chat([message("developer", "sys"), message("user", "hello")])
@@ -648,6 +654,7 @@ VECTORS = {
     "gateway-fields-that-flatten-to-nothing": gateway_fields_that_flatten_to_nothing,
     "gateway-cache-key-not-a-string": gateway_cache_key_not_a_string,
     "gateway-empty-system-string": gateway_empty_system_string,
+    "gateway-empty-user-string": gateway_empty_user_string,
     "gateway-developer-role": gateway_developer_role,
     "gateway-later-turn": gateway_later_turn,
     "gateway-content-parts": gateway_content_parts,
