@@ -65,6 +65,12 @@ def json_text(value):
     return json.dumps(value, default=float)
 
 
+def member_text(output, member):
+    """A member of an output as JSON text for a failure message, or that the
+    output has none: a member that is `null` is not an absent one."""
+    return json.dumps(output[member]) if member in output else "no member"
+
+
 def check_scoped_request(inp, exp, got):
     """What a client-scope-cache accept must send: the declared cache members
     in a body that is otherwise the input's, or the input body as it is when
@@ -89,8 +95,8 @@ def check_scoped_request(inp, exp, got):
                 errs.append("request_body_b64: the sent body changes another member of the input body")
     elif sent != body:
         errs.append("request_body_b64: the sent body is not the input body")
-    if got.get("cache_hints") != exp.get("cache_hints"):
-        errs.append(f"cache_hints: got {json.dumps(got.get('cache_hints'))}, want {json.dumps(exp.get('cache_hints'))}")
+    if member_text(got, "cache_hints") != member_text(exp, "cache_hints"):
+        errs.append(f"cache_hints: got {member_text(got, 'cache_hints')}, want {member_text(exp, 'cache_hints')}")
     return errs
 
 
