@@ -9,6 +9,7 @@
     "request_body_b64": "eyJtb2RlbCI6InRlc3QtbW9kZWwiLCJpbnB1dCI6ImhlbGxvIiwidXNlcl9jYWNoZV9zZWNyZXQiOiJjYWxsZXItc2VjcmV0In0="
   },
   "expected": {
-    "accepted": true
+    "accepted": true,
+    "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; n=74"
   }
 }

@@ -272,8 +272,9 @@ nothing. The stage rejects nothing: every fixture is an accept.
 
 - **Scoped requests.** A request is scoped when its path ends with
   `/chat/completions`, `/completions` or `/responses` and its body is exactly
-  one JSON object. Any other request is sent as it is: the body byte for
-  byte, and no header.
+  one JSON object. Any other request is sent with its body as it is, byte for
+  byte, and with no header but the empty hint of a gateway client (Empty
+  hint).
 - **Secret.** `R` is the body's `user_cache_secret` when that is a non-empty
   string, and the client's secret otherwise, as UTF-8 bytes.
 - **Body.** The client sets the body member `user_cache_secret` to the
@@ -283,7 +284,8 @@ nothing. The stage rejects nothing: every fixture is an accept.
   `"tinfoil/client-cache-salt/v2"`, replacing a caller's value for either,
   whatever it is. Every other member keeps its value, and numbers keep their
   precision.
-- **Hints.** A gateway client sets `X-Tinfoil-Cache-Hints` to
+- **Hints.** On a scoped request a gateway client sets
+  `X-Tinfoil-Cache-Hints` to
   `v=1; p=<token>; k=<token>; t=<token>; s=<token>; u=<token>; c=<token>; w=<0 or 1>; h=<0 or 1>; n=<decimal>`:
   the members in this order, separated by `; `. `token(name, input)` is the
   first 16 bytes of `HMAC-SHA256(K, name || 0x00 || input)` in lowercase hex,
@@ -303,6 +305,13 @@ nothing. The stage rejects nothing: every fixture is an accept.
   bytes short of. `h` is `1` when the request continues a conversation (Later
   turn), and `0` otherwise. `n` is the size of the prompt's text (Sizes).
   `w`, `h` and `n` are always present. A router client sets no such header.
+- **Empty hint.** To a request that is not scoped and that names a model,
+  which is when its body is exactly one JSON object with a string `model`
+  member, a gateway client adds `X-Tinfoil-Cache-Hints` as
+  `v=1; p=<token>; n=<decimal>`: `p` as above with the client's secret as
+  `R`, also when the body carries a `user_cache_secret`, and `n` the number
+  of bytes of the body. It has neither `w` nor `h`. A request that is not
+  scoped and names no model has no header, and a router client sets none.
 - **Fields.** The tools field is the body's `tools`. For a path that ends
   with `/chat/completions`, the system field is the `content` of the first
   object of `messages` whose `role` is `system` or `developer`, and the user
@@ -349,8 +358,8 @@ nothing. The stage rejects nothing: every fixture is an accept.
 Accept output: `request_body_b64`, the body that the client sends, and
 `cache_hints`, the value of the header, absent when the client sets none. A
 fixture's `expected` declares `user_cache_secret` and `cache_salt` together,
-the two members of the body that is sent, and with them it may declare
-`cache_hints`. The suite asserts all three on every accept. With the two
+the two members of the body that is sent, and it may declare `cache_hints`,
+with them or alone. The suite asserts all three on every accept. With the two
 members declared, the sent body is a JSON object that carries them with
 these values and every other member of the input body with its value; with
 neither declared, the sent body is the input body byte for byte.

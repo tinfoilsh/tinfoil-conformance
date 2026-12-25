@@ -101,8 +101,7 @@
       },
       "dependentRequired": {
         "user_cache_secret": ["cache_salt"],
-        "cache_salt": ["user_cache_secret"],
-        "cache_hints": ["user_cache_secret"]
+        "cache_salt": ["user_cache_secret"]
       },
       "allOf": [
         {

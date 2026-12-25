@@ -11,7 +11,9 @@ prompt's text. The derivations are those of the client specification. The
 flattening, the sizes and the test of a later turn are those of the inference
 router (`flattenValue`, `valueLen`, `textLen` and `laterTurn` of `cacheroute`
 in tinfoilsh/confidential-model-router), the flattening here with a budget of
-its own for each field.
+its own for each field. A gateway client's request that is not scoped and
+names a model carries the empty hint: the token of the client's secret and the
+size of the body.
 
 Every fixture is accepted: the stage rejects nothing. Before it writes
 anything, the generator reproduces answers that were computed independently
@@ -119,6 +121,12 @@ KNOWN_ANSWERS = {
     "gateway-first-message-over-16k": {
         "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; u=5e9ba26abd879cd7f132ab411c54cb89; "
                        "c=efdd3a1b9358c2931a88922ee0c61b30; w=0; h=0; n=20000",
+    },
+    "gateway-empty-hint": {
+        "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; n=38",
+    },
+    "gateway-embeddings": {
+        "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; n=74",
     },
 }
 
@@ -271,14 +279,20 @@ def continues_conversation(path: str, body: dict) -> bool:
                for item in history)
 
 
-def cache_hints(root: str, path: str, body: dict) -> str:
-    """The value of X-Tinfoil-Cache-Hints for a body under the secret root."""
+def hint_tokens(root: str):
+    """The function that gives a hint member its token under the secret root."""
     key = derive(root, HINTS_KEY_INFO)
 
     def token(name: str, data: bytes) -> str:
         mac = hmac.new(key, name.encode() + b"\x00" + data, hashlib.sha256)
         return mac.digest()[:TOKEN_BYTES].hex()
 
+    return token
+
+
+def cache_hints(root: str, path: str, body: dict) -> str:
+    """The value of X-Tinfoil-Cache-Hints for a body under the secret root."""
+    token = hint_tokens(root)
     tools, system, user = prompt_fields(path, body)
     flat_tools, flat_system = flatten(tools, FIELD_BUDGET), flatten(system, FIELD_BUDGET)
     conversation = flatten(user, CONVERSATION_BUDGET)
@@ -299,15 +313,27 @@ def cache_hints(root: str, path: str, body: dict) -> str:
     return "; ".join(members)
 
 
+def empty_hint(root: str, size: int) -> str:
+    """The value of X-Tinfoil-Cache-Hints for a request of size bytes that is not scoped: the
+    partition of the secret root, and nothing of a prompt."""
+    return "; ".join(["v=" + HINTS_VERSION, "p=" + hint_tokens(root)("p", b""), "n=" + str(size)])
+
+
 def scoped(path: str) -> bool:
     return path.endswith((CHAT_SUFFIX, COMPLETIONS_SUFFIX, RESPONSES_SUFFIX))
 
 
 def expected(route: str, path: str, body: bytes) -> dict:
     """What a client with the secret CLIENT_SECRET sends for a POST of body to path."""
-    fields = parse(body) if scoped(path) else None
+    fields = parse(body)
     if not isinstance(fields, dict):
         return {"accepted": True}
+    if not scoped(path):
+        sent = {"accepted": True}
+        # A gateway client names the model of a body that has one, and only then adds its hints.
+        if route == GATEWAY and is_string(fields.get("model")):
+            sent["cache_hints"] = empty_hint(CLIENT_SECRET, len(body))
+        return sent
     caller = fields.get(SECRET_FIELD)
     root = caller if is_string(caller) and caller else CLIENT_SECRET
     sent = {"accepted": True,
@@ -616,13 +642,21 @@ def gateway_body_cache_salt():
 
 
 # Requests that the client does not scope.
+def gateway_empty_hint():
+    """An endpoint that is not scoped: the body is sent as it is, with the empty hint, whose n is
+    the 38 bytes of the body."""
+    return GATEWAY, EMBEDDINGS_PATH, canon({"model": MODEL, "input": "hello"})
+
+
 def gateway_embeddings():
-    """An endpoint that is not scoped: the body is sent as it is, without the header."""
+    """A user_cache_secret in a body that is not scoped stays as it is, and is not the secret of
+    the empty hint: p is the token of the client's secret."""
     return GATEWAY, EMBEDDINGS_PATH, canon({"model": MODEL, "input": "hello", "user_cache_secret": CALLER_SECRET})
 
 
 def gateway_body_not_an_object():
-    """A body that is not a JSON object is sent as it is, without the header."""
+    """A body that is not a JSON object is sent as it is. It names no model, so it has no header,
+    not even the empty hint."""
     return GATEWAY, CHAT_PATH, b'["hello"]'
 
 
@@ -638,7 +672,7 @@ def router_body_secret():
 
 
 def router_embeddings():
-    """An endpoint that is not scoped, through a router client."""
+    """An endpoint that is not scoped, through a router client: no header."""
     return ROUTER, EMBEDDINGS_PATH, canon({"model": MODEL, "input": "hello"})
 
 
@@ -688,6 +722,7 @@ VECTORS = {
     "gateway-body-secret-empty": gateway_body_secret_empty,
     "gateway-body-secret-not-a-string": gateway_body_secret_not_a_string,
     "gateway-body-cache-salt": gateway_body_cache_salt,
+    "gateway-empty-hint": gateway_empty_hint,
     "gateway-embeddings": gateway_embeddings,
     "gateway-body-not-an-object": gateway_body_not_an_object,
     "router-all-fields": router_all_fields,
