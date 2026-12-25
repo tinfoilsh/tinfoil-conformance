@@ -1,0 +1,17 @@
+{
+  "id": "gateway-completions-cache-key",
+  "stage": "client-scope-cache",
+  "input": {
+    "schema_version": "1",
+    "route": "gateway",
+    "user_cache_secret": "test-secret",
+    "request_path": "/v1/completions",
+    "request_body_b64": "eyJtb2RlbCI6InRlc3QtbW9kZWwiLCJwcm9tcHQiOiJPbmNlIHVwb24gYSB0aW1lIiwicHJvbXB0X2NhY2hlX2tleSI6ImsxIn0="
+  },
+  "expected": {
+    "accepted": true,
+    "user_cache_secret": "KqdnLRGE_WzkenhJak71wArWVJYxTL01IFGkqxcX3Q4",
+    "cache_salt": "F2pNViQ1aUPagy4IE_5pVQqz2FJKADsdYuTEsV0tFes",
+    "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; k=c6c8382c3855a533575591dd2f536be9; s=34b6e5c20c9d73bdcabcb0062a9587b6; w=0; h=0; n=16"
+  }
+}

@@ -88,6 +88,12 @@ ALL_TOKENS_BODY = (
     b'"tools":[{"strict":true,"name":"f","n":1.5}],'
     b'"messages":[{"role":"system","content":"sys"},{"role":"user","content":"hello"}]}')
 LONG_MESSAGE = "word " * 400
+VERY_LONG_MESSAGE = "word " * 4000
+INLINE_IMAGE_PREFIX = "data:image/png;base64,"
+INLINE_IMAGE_URL_BYTES = 3000
+TOOL_ARGUMENTS = '{"word":"cache"}'
+TOOL_OUTPUT = "a store of results"
+FUNCTION_CALL_ITEM = {"type": "function_call", "call_id": "call_1", "name": "lookup", "arguments": TOOL_ARGUMENTS}
 
 # Answers computed independently of this generator, by fixture id.
 KNOWN_ANSWERS = {
@@ -104,6 +110,15 @@ KNOWN_ANSWERS = {
         SALT_FIELD: "F2pNViQ1aUPagy4IE_5pVQqz2FJKADsdYuTEsV0tFes",
         "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; u=5e9ba26abd879cd7f132ab411c54cb89; "
                        "c=0cee1ab4509002beb63336f382c086db; w=0; h=0; n=2000",
+    },
+    "gateway-later-turn-long-system": {
+        "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; s=71840e758bdcc92cb31ab96007aebe89; "
+                       "u=547ca5cd239b55d21b629ae556826be4; c=4e84d293459efbb1816bd017270502cc; "
+                       "w=1; h=1; n=2011",
+    },
+    "gateway-first-message-over-16k": {
+        "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; u=5e9ba26abd879cd7f132ab411c54cb89; "
+                       "c=efdd3a1b9358c2931a88922ee0c61b30; w=0; h=0; n=20000",
     },
 }
 
@@ -401,6 +416,36 @@ def gateway_content_parts():
                                                       {"type": "text", "text": "world"}])])
 
 
+def gateway_later_turn_long_system():
+    """A later turn under a system message of 2000 bytes, which fills its budget: w and h are 1."""
+    return GATEWAY, CHAT_PATH, chat([message("system", "a" * 2000), message("user", "hello"),
+                                     message("assistant", "hi"), message("user", "more")])
+
+
+def gateway_inline_image():
+    """A user message of a text part and an image part whose data URL has 3000 bytes: u and c
+    cover both parts, and n counts the text part alone."""
+    image = INLINE_IMAGE_PREFIX + "A" * (INLINE_IMAGE_URL_BYTES - len(INLINE_IMAGE_PREFIX))
+    return GATEWAY, CHAT_PATH, chat([message("user", [{"type": "text", "text": "what is this"},
+                                                      {"type": "image_url", "image_url": {"url": image}}])])
+
+
+def gateway_tool_calls():
+    """An assistant message that calls a tool, and the tool's answer: n counts every string of
+    the call, its arguments among them, and the content of the tool message."""
+    call = {"id": "call_1", "type": "function", "function": {"name": "lookup", "arguments": TOOL_ARGUMENTS}}
+    return GATEWAY, CHAT_PATH, chat([
+        message("user", "hello"),
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "call_1", "content": TOOL_OUTPUT}])
+
+
+def gateway_messages_not_an_array():
+    """Messages that are one object and not an array: no system or user field and no history, so
+    h is 0 under any role, and n counts every string of the object."""
+    return GATEWAY, CHAT_PATH, canon({"model": MODEL, "messages": message("assistant", "hello")})
+
+
 def gateway_numbers_as_written():
     """Numbers flatten as the tokens that the body writes: 1.50e0, and an integer past 2^53."""
     return GATEWAY, CHAT_PATH, (
@@ -409,6 +454,35 @@ def gateway_numbers_as_written():
 
 
 # The budget of each field.
+def shared_prefix(size: int) -> bytes:
+    """A chat body whose tools and system message flatten to size bytes together."""
+    tools = [function_tool("lookup", "Look a word up.")]
+    system = "s" * (size - len(flatten(tools, FIELD_BUDGET)) - FRAME_HEADER_BYTES)
+    return chat([message("system", system), message("user", "hello")], tools=tools)
+
+
+def gateway_shared_prefix_1019_bytes():
+    """Tools and a system message that flatten to 1019 bytes together, one short of filling a
+    budget: w is 0."""
+    return GATEWAY, CHAT_PATH, shared_prefix(SHARED_PREFIX_BYTES - 1)
+
+
+def gateway_shared_prefix_1020_bytes():
+    """Tools and a system message that flatten to 1020 bytes together: w is 1."""
+    return GATEWAY, CHAT_PATH, shared_prefix(SHARED_PREFIX_BYTES)
+
+
+def gateway_first_message_over_16k():
+    """A user message of 20000 bytes: c covers a frame of its first 16380 bytes and then its length."""
+    return GATEWAY, CHAT_PATH, chat([message("user", VERY_LONG_MESSAGE)])
+
+
+def gateway_first_message_over_16k_longer():
+    """The user message of gateway-first-message-over-16k with 5 more bytes at its end, past what
+    c covers: the same u, and another c for the length alone."""
+    return GATEWAY, CHAT_PATH, chat([message("user", VERY_LONG_MESSAGE + "word ")])
+
+
 def gateway_tools_past_budget():
     """Tools that flatten to more than 1024 bytes. The budget ends inside the second tool, and the
     system and user messages keep the tokens of gateway-all-tokens: each field has its own budget."""
@@ -443,6 +517,11 @@ def gateway_completions():
     return GATEWAY, COMPLETIONS_PATH, canon({"model": MODEL, "prompt": "hello"})
 
 
+def gateway_completions_cache_key():
+    """A completions body with a cache key: k and s, and still neither u nor c."""
+    return GATEWAY, COMPLETIONS_PATH, canon({"model": MODEL, "prompt": "Once upon a time", "prompt_cache_key": "k1"})
+
+
 def gateway_responses_instructions():
     """A responses body with instructions and a developer item: the instructions are the system field."""
     return GATEWAY, RESPONSES_PATH, canon({
@@ -466,6 +545,41 @@ def gateway_responses_system_item():
 def gateway_responses_string_input():
     """A responses body whose input is a string: it is the user field."""
     return GATEWAY, RESPONSES_PATH, canon({"model": MODEL, "input": "hello"})
+
+
+def gateway_responses_previous_response():
+    """A responses body that continues a stored response: its input is the latest turn, so there
+    is neither u nor c, and h is 1."""
+    return GATEWAY, RESPONSES_PATH, canon({
+        "model": MODEL, "instructions": "be brief", "input": [message("user", "hi")],
+        "previous_response_id": "resp_1"})
+
+
+def gateway_responses_previous_response_null():
+    """A previous_response_id that is null continues nothing: u, c and h are those of a first turn."""
+    return GATEWAY, RESPONSES_PATH, canon({
+        "model": MODEL, "instructions": "be brief", "input": [message("user", "hi")],
+        "previous_response_id": None})
+
+
+def gateway_responses_function_call_item():
+    """An input with a function_call item: h is 1, and n counts the item's arguments and not its
+    name or its call id."""
+    return GATEWAY, RESPONSES_PATH, canon({"model": MODEL, "input": [message("user", "hello"), FUNCTION_CALL_ITEM]})
+
+
+def gateway_responses_tool_output():
+    """An input with a function call and its output: n counts the output."""
+    return GATEWAY, RESPONSES_PATH, canon({"model": MODEL, "input": [
+        message("user", "hello"), FUNCTION_CALL_ITEM,
+        {"type": "function_call_output", "call_id": "call_1", "output": TOOL_OUTPUT}]})
+
+
+def gateway_responses_reasoning_item():
+    """An input with a reasoning item: h is 1, and n counts nothing of the item."""
+    return GATEWAY, RESPONSES_PATH, canon({"model": MODEL, "input": [
+        message("user", "hello"),
+        {"type": "reasoning", "summary": [{"type": "summary_text", "text": "The user greets."}]}]})
 
 
 def gateway_path_prefix():
@@ -537,17 +651,31 @@ VECTORS = {
     "gateway-developer-role": gateway_developer_role,
     "gateway-later-turn": gateway_later_turn,
     "gateway-content-parts": gateway_content_parts,
+    "gateway-later-turn-long-system": gateway_later_turn_long_system,
+    "gateway-inline-image": gateway_inline_image,
+    "gateway-tool-calls": gateway_tool_calls,
+    "gateway-messages-not-an-array": gateway_messages_not_an_array,
     "gateway-numbers-as-written": gateway_numbers_as_written,
+    "gateway-shared-prefix-1019-bytes": gateway_shared_prefix_1019_bytes,
+    "gateway-shared-prefix-1020-bytes": gateway_shared_prefix_1020_bytes,
+    "gateway-first-message-over-16k": gateway_first_message_over_16k,
+    "gateway-first-message-over-16k-longer": gateway_first_message_over_16k_longer,
     "gateway-tools-past-budget": gateway_tools_past_budget,
     "gateway-system-past-budget": gateway_system_past_budget,
     "gateway-cut-inside-a-character": gateway_cut_inside_a_character,
     "gateway-budget-ends-after-a-frame": gateway_budget_ends_after_a_frame,
     "gateway-budget-cuts-a-second-frame": gateway_budget_cuts_a_second_frame,
     "gateway-completions": gateway_completions,
+    "gateway-completions-cache-key": gateway_completions_cache_key,
     "gateway-responses-instructions": gateway_responses_instructions,
     "gateway-responses-developer-item": gateway_responses_developer_item,
     "gateway-responses-system-item": gateway_responses_system_item,
     "gateway-responses-string-input": gateway_responses_string_input,
+    "gateway-responses-previous-response": gateway_responses_previous_response,
+    "gateway-responses-previous-response-null": gateway_responses_previous_response_null,
+    "gateway-responses-function-call-item": gateway_responses_function_call_item,
+    "gateway-responses-tool-output": gateway_responses_tool_output,
+    "gateway-responses-reasoning-item": gateway_responses_reasoning_item,
     "gateway-path-prefix": gateway_path_prefix,
     "gateway-body-secret": gateway_body_secret,
     "gateway-body-secret-empty": gateway_body_secret_empty,
