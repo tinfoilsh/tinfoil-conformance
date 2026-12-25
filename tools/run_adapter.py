@@ -28,6 +28,9 @@ FACTS = ("code_digest", "code_measurement", "enclave_measurement",
 CACHE_SCOPE_STAGE = "client-scope-cache"
 # The body members that a client-scope-cache fixture declares together.
 CACHE_MEMBERS = ("user_cache_secret", "cache_salt")
+# The types of a number of a sent body: an integer, and an exact decimal for a
+# number with a fraction or an exponent.
+JSON_NUMBERS = (int, decimal.Decimal)
 
 
 def json_object(body):
@@ -37,6 +40,23 @@ def json_object(body):
     except ValueError:
         return None
     return value if isinstance(value, dict) else None
+
+
+def same_json(a, b):
+    """Whether two parsed JSON values are equal as JSON: a boolean equals only
+    a boolean, so that the number `1` is not `true`; a number equals a number
+    of the same value; and any other value equals one of its own type."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, JSON_NUMBERS) and isinstance(b, JSON_NUMBERS):
+        return a == b
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(same_json(a[name], b[name]) for name in a)
+    if isinstance(a, list):
+        return len(a) == len(b) and all(map(same_json, a, b))
+    return a == b
 
 
 def json_text(value):
@@ -65,7 +85,7 @@ def check_scoped_request(inp, exp, got):
                     errs.append(f"{member}: got {json_text(have.get(member))[:80]}, want {json.dumps(exp[member])}")
                 want.pop(member, None)
                 have.pop(member, None)
-            if have != want:
+            if not same_json(have, want):
                 errs.append("request_body_b64: the sent body changes another member of the input body")
     elif sent != body:
         errs.append("request_body_b64: the sent body is not the input body")
