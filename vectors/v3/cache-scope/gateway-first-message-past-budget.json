@@ -12,6 +12,6 @@
     "accepted": true,
     "user_cache_secret": "KqdnLRGE_WzkenhJak71wArWVJYxTL01IFGkqxcX3Q4",
     "cache_salt": "F2pNViQ1aUPagy4IE_5pVQqz2FJKADsdYuTEsV0tFes",
-    "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; u=5e9ba26abd879cd7f132ab411c54cb89; c=b2ba624e9fd5a2fa25182d000a0c3017; n=2064"
+    "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; u=5e9ba26abd879cd7f132ab411c54cb89; c=0cee1ab4509002beb63336f382c086db; w=0; h=0; n=2000"
   }
 }

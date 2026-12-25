@@ -6,11 +6,12 @@ A client scopes the prompt cache of a POST to chat completions, completions or
 responses. It derives two values from the request's cache secret and writes
 them into the body as `user_cache_secret` and `cache_salt`, and a gateway
 client adds the `X-Tinfoil-Cache-Hints` header: keyed tokens of the body's
-tools, system prompt and first user message, and the body's size. The
-derivations are those of the client specification. The flattening is the one
-that the inference router applies to its prefix window
-(`cacheroute.flattenValue` in tinfoilsh/confidential-model-router), here with
-a budget of its own for each field.
+tools, system prompt and first user message, two flags and the size of the
+prompt's text. The derivations are those of the client specification. The
+flattening, the sizes and the test of a later turn are those of the inference
+router (`flattenValue`, `valueLen`, `textLen` and `laterTurn` of `cacheroute`
+in tinfoilsh/confidential-model-router), the flattening here with a budget of
+its own for each field.
 
 Every fixture is accepted: the stage rejects nothing. Before it writes
 anything, the generator reproduces answers that were computed independently
@@ -53,8 +54,15 @@ HINTS_VERSION = "1"
 TOKEN_BYTES = 16
 # Bytes of flattening that the tools, system and first-user tokens each cover.
 FIELD_BUDGET = 1024
+# Bytes of flattening of the first user message that the conversation token
+# covers, before the length of the whole message.
+CONVERSATION_BUDGET = 16 * FIELD_BUDGET
 # A frame is a 4-byte big-endian length before its content.
 FRAME_HEADER_BYTES = 4
+# Flattened bytes of the tools and the system prompt together from which they
+# fill one budget: a flattening that fills its budget may end one frame header
+# short of it.
+SHARED_PREFIX_BYTES = FIELD_BUDGET - FRAME_HEADER_BYTES
 
 CHAT_PATH = "/v1/chat/completions"
 COMPLETIONS_PATH = "/v1/completions"
@@ -66,6 +74,10 @@ COMPLETIONS_SUFFIX = "/completions"
 RESPONSES_SUFFIX = "/responses"
 SYSTEM_ROLES = ("system", "developer")
 USER_ROLES = ("user",)
+# What the model wrote in a history: a message under this role, or an item of
+# one of these types.
+MODEL_ROLE = "assistant"
+MODEL_ITEM_TYPES = ("function_call", "reasoning")
 
 CLIENT_SECRET = "test-secret"
 CALLER_SECRET = "caller-secret"
@@ -84,13 +96,14 @@ KNOWN_ANSWERS = {
         SALT_FIELD: "F2pNViQ1aUPagy4IE_5pVQqz2FJKADsdYuTEsV0tFes",
         "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; k=51bdb59471bd66de059ebb31078d37a3; "
                        "t=6d8e0eab54c5877e6fddf427d0ad6bc0; s=f182391294f72c108830a4841b5eecc1; "
-                       "u=547ca5cd239b55d21b629ae556826be4; c=36a2a06026fdd9f98935dbc585c5c944; n=174",
+                       "u=547ca5cd239b55d21b629ae556826be4; c=4e84d293459efbb1816bd017270502cc; "
+                       "w=0; h=0; n=9",
     },
     "gateway-first-message-past-budget": {
         SECRET_FIELD: "KqdnLRGE_WzkenhJak71wArWVJYxTL01IFGkqxcX3Q4",
         SALT_FIELD: "F2pNViQ1aUPagy4IE_5pVQqz2FJKADsdYuTEsV0tFes",
         "cache_hints": "v=1; p=2887dac03c29918ecc3f73d87cbdcb32; u=5e9ba26abd879cd7f132ab411c54cb89; "
-                       "c=b2ba624e9fd5a2fa25182d000a0c3017; n=2064",
+                       "c=0cee1ab4509002beb63336f382c086db; w=0; h=0; n=2000",
     },
 }
 
@@ -119,18 +132,20 @@ def b64url(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
 
 
-def append_frame(buf: bytearray, content: bytes, budget):
+def frame(content: bytes) -> bytes:
+    return len(content).to_bytes(FRAME_HEADER_BYTES, "big") + content
+
+
+def append_frame(buf: bytearray, content: bytes, budget: int):
     """Append the length of content and content, cut to what the budget leaves."""
-    if budget is not None:
-        room = budget - len(buf) - FRAME_HEADER_BYTES
-        if room <= 0:
-            return
-        content = content[:room]
-    buf += len(content).to_bytes(FRAME_HEADER_BYTES, "big") + content
+    room = budget - len(buf) - FRAME_HEADER_BYTES
+    if room <= 0:
+        return
+    buf += frame(content[:room])
 
 
-def append_flattened(buf: bytearray, value, budget):
-    if budget is not None and len(buf) >= budget:
+def append_flattened(buf: bytearray, value, budget: int):
+    if len(buf) >= budget:
         return
     if isinstance(value, bool):
         append_frame(buf, b"true" if value else b"false", budget)
@@ -141,14 +156,14 @@ def append_flattened(buf: bytearray, value, budget):
             append_flattened(buf, element, budget)
     elif isinstance(value, dict):
         for name in sorted(value, key=str.encode):
-            if budget is not None and len(buf) >= budget:
+            if len(buf) >= budget:
                 return
             append_frame(buf, name.encode(), budget)
             append_flattened(buf, value[name], budget)
 
 
-def flatten(value, budget=None) -> bytes:
-    """The frames of a value, within budget bytes when one is given. A missing value has none."""
+def flatten(value, budget: int) -> bytes:
+    """The frames of a value, within budget bytes. A missing value has none."""
     buf = bytearray()
     append_flattened(buf, value, budget)
     return bytes(buf)
@@ -164,6 +179,11 @@ def first_content(items, roles):
     return None
 
 
+def continues_stored_response(path: str, body: dict) -> bool:
+    """Whether a responses body continues a response that the server stored."""
+    return path.endswith(RESPONSES_SUFFIX) and body.get("previous_response_id") is not None
+
+
 def prompt_fields(path: str, body: dict):
     """The tools, system and user fields of a body, by the shape of its endpoint."""
     tools = body.get("tools")
@@ -175,13 +195,69 @@ def prompt_fields(path: str, body: dict):
         system = body.get("instructions")
         if system is None:
             system = first_content(items, SYSTEM_ROLES)
+        if continues_stored_response(path, body):
+            # The input holds the latest turn and not the first.
+            return tools, system, None
         user = items if is_string(items) else first_content(items, USER_ROLES)
         return tools, system, user
-    return tools, None, body.get("prompt")
+    # A bare prompt opens no conversation: it stands in the system prompt's place.
+    return tools, body.get("prompt"), None
 
 
-def cache_hints(root: str, path: str, body: dict, size: int) -> str:
-    """The value of X-Tinfoil-Cache-Hints for a body of size bytes under the secret root."""
+def strings_len(value) -> int:
+    """The bytes of every string in a value. Names of members and numbers do not count."""
+    if is_string(value):
+        return len(value.encode())
+    if isinstance(value, list):
+        return sum(strings_len(element) for element in value)
+    if isinstance(value, dict):
+        return sum(strings_len(element) for element in value.values())
+    return 0
+
+
+def text_len(value) -> int:
+    """The text of a message content or of a tool output: a string, or the text members of its parts."""
+    if is_string(value):
+        return len(value.encode())
+    if isinstance(value, list):
+        return sum(strings_len(part.get("text")) for part in value if isinstance(part, dict))
+    return 0
+
+
+def items_text_len(items) -> int:
+    """The text of a list of messages or input items, and every string of another value."""
+    if not isinstance(items, list):
+        return strings_len(items)
+    return sum(text_len(item.get("content")) + strings_len(item.get("tool_calls"))
+               + strings_len(item.get("arguments")) + text_len(item.get("output"))
+               for item in items if isinstance(item, dict))
+
+
+def prompt_text_len(path: str, body: dict) -> int:
+    """The size of the text of a prompt. Inline images, audio and files do not count."""
+    size = strings_len(body.get("tools"))
+    if path.endswith(CHAT_SUFFIX):
+        return size + items_text_len(body.get("messages"))
+    if path.endswith(RESPONSES_SUFFIX):
+        return size + strings_len(body.get("instructions")) + items_text_len(body.get("input"))
+    return size + strings_len(body.get("prompt"))
+
+
+def continues_conversation(path: str, body: dict) -> bool:
+    """Whether the history of a body holds something that the model wrote, or the body continues
+    a stored response. The history is the input of a responses body and the messages of any other."""
+    if continues_stored_response(path, body):
+        return True
+    history = body.get("input") if path.endswith(RESPONSES_SUFFIX) else body.get("messages")
+    if not isinstance(history, list):
+        return False
+    return any(isinstance(item, dict)
+               and (item.get("role") == MODEL_ROLE or item.get("type") in MODEL_ITEM_TYPES)
+               for item in history)
+
+
+def cache_hints(root: str, path: str, body: dict) -> str:
+    """The value of X-Tinfoil-Cache-Hints for a body under the secret root."""
     key = derive(root, HINTS_KEY_INFO)
 
     def token(name: str, data: bytes) -> str:
@@ -189,16 +265,22 @@ def cache_hints(root: str, path: str, body: dict, size: int) -> str:
         return mac.digest()[:TOKEN_BYTES].hex()
 
     tools, system, user = prompt_fields(path, body)
+    flat_tools, flat_system = flatten(tools, FIELD_BUDGET), flatten(system, FIELD_BUDGET)
+    conversation = flatten(user, CONVERSATION_BUDGET)
+    if conversation:
+        conversation += frame(str(strings_len(user)).encode())
     members = ["v=" + HINTS_VERSION, "p=" + token("p", b"")]
     cache_key = body.get("prompt_cache_key")
     if is_string(cache_key) and cache_key:
         members.append("k=" + token("k", cache_key.encode()))
-    for name, value, budget in (("t", tools, FIELD_BUDGET), ("s", system, FIELD_BUDGET),
-                                ("u", user, FIELD_BUDGET), ("c", user, None)):
-        flat = flatten(value, budget)
-        if flat:
-            members.append(name + "=" + token(name, flat))
-    members.append("n=" + str(size))
+    for name, data in (("t", flat_tools), ("s", flat_system),
+                       ("u", flatten(user, FIELD_BUDGET)), ("c", conversation)):
+        if data:
+            members.append(name + "=" + token(name, data))
+    shared_prefix = len(flat_tools) + len(flat_system) >= SHARED_PREFIX_BYTES
+    members.append("w=" + str(int(shared_prefix)))
+    members.append("h=" + str(int(continues_conversation(path, body))))
+    members.append("n=" + str(prompt_text_len(path, body)))
     return "; ".join(members)
 
 
@@ -217,7 +299,7 @@ def expected(route: str, path: str, body: bytes) -> dict:
             SECRET_FIELD: b64url(derive(root, SECRET_INFO)),
             SALT_FIELD: b64url(derive(root, SALT_INFO))}
     if route == GATEWAY:
-        sent["cache_hints"] = cache_hints(root, path, fields, len(body))
+        sent["cache_hints"] = cache_hints(root, path, fields)
     return sent
 
 
@@ -246,12 +328,13 @@ def gateway_all_tokens():
 
 
 def gateway_first_message_past_budget():
-    """A user message of 2000 bytes: u covers a frame of its first 1020 bytes, and c all of it."""
+    """A user message of 2000 bytes: u covers a frame of its first 1020 bytes, and c all of it
+    and then its length."""
     return GATEWAY, CHAT_PATH, chat([message("user", LONG_MESSAGE)])
 
 
 def gateway_partition_only():
-    """No covered field: the version, the partition token and the size."""
+    """No covered field: the version, the partition token, the two flags and a size of zero."""
     return GATEWAY, CHAT_PATH, chat([])
 
 
@@ -271,7 +354,7 @@ def gateway_system_only():
 
 
 def gateway_first_message_only():
-    """A user message alone: u and c, which cover the same frame."""
+    """A user message alone: u and c, which cover the same frame, c with the message's length after it."""
     return GATEWAY, CHAT_PATH, chat([message("user", "hello")])
 
 
@@ -303,7 +386,8 @@ def gateway_developer_role():
 
 
 def gateway_later_turn():
-    """A later turn of gateway-all-tokens, with another model and a sampling parameter: only n differs."""
+    """A later turn of gateway-all-tokens, with another model and a sampling parameter: h is 1 for
+    the assistant message, and only h and n differ."""
     return GATEWAY, CHAT_PATH, canon({
         "temperature": 0.2, "model": "another-model", "prompt_cache_key": "spec",
         "tools": [{"name": "f", "n": 1.5, "strict": True}],
@@ -343,18 +427,19 @@ def gateway_cut_inside_a_character():
 
 
 def gateway_budget_ends_after_a_frame():
-    """A first frame that leaves 4 bytes of the budget: u has no second frame, not even an empty one."""
+    """A first frame that leaves 4 bytes of the budget: s has no second frame, not even an empty one.
+    Its 1020 bytes fill the budget, so w is 1."""
     return GATEWAY, COMPLETIONS_PATH, canon({"model": MODEL, "prompt": ["a" * 1016, "b"]})
 
 
 def gateway_budget_cuts_a_second_frame():
-    """A first frame that leaves 5 bytes of the budget: u has a second frame of one byte."""
+    """A first frame that leaves 5 bytes of the budget: s has a second frame of one byte."""
     return GATEWAY, COMPLETIONS_PATH, canon({"model": MODEL, "prompt": ["a" * 1015, "bc"]})
 
 
 # The other endpoints.
 def gateway_completions():
-    """A completions body: the prompt is the user field, and there is no system field."""
+    """A completions body: the prompt is the system field, and there is no user field."""
     return GATEWAY, COMPLETIONS_PATH, canon({"model": MODEL, "prompt": "hello"})
 
 
@@ -391,7 +476,7 @@ def gateway_path_prefix():
 # The cache members that a caller wrote into the body.
 def gateway_body_secret():
     """A user_cache_secret in the body is the request's secret: both members and every token derive
-    from it, and it is replaced. n is the size of the body as the caller wrote it."""
+    from it, and it is replaced."""
     return GATEWAY, CHAT_PATH, chat([message("user", "hello")], user_cache_secret=CALLER_SECRET)
 
 

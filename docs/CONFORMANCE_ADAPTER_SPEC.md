@@ -284,7 +284,7 @@ nothing. The stage rejects nothing: every fixture is an accept.
   whatever it is. Every other member keeps its value, and numbers keep their
   precision.
 - **Hints.** A gateway client sets `X-Tinfoil-Cache-Hints` to
-  `v=1; p=<token>; k=<token>; t=<token>; s=<token>; u=<token>; c=<token>; n=<decimal>`:
+  `v=1; p=<token>; k=<token>; t=<token>; s=<token>; u=<token>; c=<token>; w=<0 or 1>; h=<0 or 1>; n=<decimal>`:
   the members in this order, separated by `; `. `token(name, input)` is the
   first 16 bytes of `HMAC-SHA256(K, name || 0x00 || input)` in lowercase hex,
   with
@@ -293,10 +293,16 @@ nothing. The stage rejects nothing: every fixture is an accept.
   bytes of the body's `prompt_cache_key`, and is left out unless that is a
   non-empty string. `t`, `s` and `u` have the flattening of the tools field,
   of the system field and of the user field, each within a budget of 1024
-  bytes of its own; `c` has the flattening of the user field without a
-  budget. A member whose flattening is empty is left out. `n` is the number
-  of bytes of the body as the caller wrote it. A router client sets no such
-  header.
+  bytes of its own; `c` has the flattening of the user field within a budget
+  of 16384 bytes, followed by a frame of the decimal digits of the user
+  field's `strings` (Sizes), so that its cost does not grow with the message
+  and the whole length still tells two long messages apart. A token whose
+  flattening is empty is left out. `w` is `1` when the flattenings of `t` and
+  of `s` have 1020 bytes or more together, and `0` otherwise: the tools and
+  the system prompt then fill one budget, which a flattening may end up to 4
+  bytes short of. `h` is `1` when the request continues a conversation (Later
+  turn), and `0` otherwise. `n` is the size of the prompt's text (Sizes).
+  `w`, `h` and `n` are always present. A router client sets no such header.
 - **Fields.** The tools field is the body's `tools`. For a path that ends
   with `/chat/completions`, the system field is the `content` of the first
   object of `messages` whose `role` is `system` or `developer`, and the user
@@ -304,9 +310,11 @@ nothing. The stage rejects nothing: every fixture is an accept.
   system field is `instructions`, or when that is absent or `null` the
   `content` of the first object of `input` whose `role` is `system` or
   `developer`; the user field is `input` when it is a string, and the
-  `content` of its first object whose `role` is `user` when it is an array.
-  For `/completions` there is no system field, and the user field is
-  `prompt`.
+  `content` of its first object whose `role` is `user` when it is an array;
+  a body with a `previous_response_id` that is present and not `null` has no
+  user field, since its input holds the latest turn and not the first. For
+  `/completions` the system field is `prompt`, and there is no user field: a
+  bare prompt opens no conversation.
 - **Flattening.** A value flattens into frames, each a 4-byte big-endian
   length followed by that many bytes: a string into a frame of its UTF-8
   bytes; `true` and `false` into a frame of that word; a number into a frame
@@ -317,6 +325,26 @@ nothing. The stage rejects nothing: every fixture is an accept.
   while more than 4 bytes of the budget remain, and its content is cut to the
   bytes that remain after its length, which is the length of the content
   kept. The cut counts bytes and may fall inside a character.
+- **Sizes.** `strings(v)` is the number of bytes of the strings in a value:
+  for a string the length of its UTF-8 bytes; for an array the sum over its
+  elements; for an object the sum over the values of its members, whose names
+  do not count; and 0 for a number, a boolean, `null` and an absent value.
+  `text(v)` is the text of a message's content or of a tool's output: for a
+  string the length of its UTF-8 bytes; for an array the sum of `strings` of
+  the `text` member of each element that is an object; and 0 for anything
+  else. `n` is `strings(tools)` plus, for `/chat/completions`, the items of
+  `messages`; for `/responses`, `strings(instructions)` and the items of
+  `input`; and for `/completions`, `strings(prompt)`. The items of an array
+  count, for each element that is an object, `text(content) +
+  strings(tool_calls) + strings(arguments) + text(output)`; a `messages` or
+  an `input` that is not an array counts its `strings`. So an inline image,
+  audio or file adds nothing to `n`.
+- **Later turn.** A request continues a conversation when an element of its
+  history is an object whose `role` is `assistant` or whose `type` is
+  `function_call` or `reasoning`, or when a `/responses` body has a
+  `previous_response_id` that is present and not `null`. The history is
+  `input` for `/responses` and `messages` for the other two endpoints, when
+  that member is an array.
 
 Accept output: `request_body_b64`, the body that the client sends, and
 `cache_hints`, the value of the header, absent when the client sets none. A

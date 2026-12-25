@@ -95,7 +95,7 @@
         },
         "cache_hints": {
           "type": "string",
-          "pattern": "^v=1; p=[0-9a-f]{32}(; [ktsuc]=[0-9a-f]{32})*; n=[0-9]+$",
+          "pattern": "^v=1; p=[0-9a-f]{32}(; [ktsuc]=[0-9a-f]{32})*; w=[01]; h=[01]; n=[0-9]+$",
           "description": "client-scope-cache: the value of the X-Tinfoil-Cache-Hints header that the client sets. When it is not declared, the client must set no such header."
         }
       },
